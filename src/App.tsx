@@ -31,7 +31,7 @@ interface WorkspaceData {
 
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceData | null>(null);
-  const [selectedPath, setSelectedPath] = useState<string>('MultiStremio/src/main/kotlin/com/multistremio/MultiStremio.kt');
+  const [selectedPath, setSelectedPath] = useState<string>('Addension/src/main/kotlin/com/multistremio/MultiStremio.kt');
   const [fileContent, setFileContent] = useState<string>('');
   const [loadingFile, setLoadingFile] = useState<boolean>(false);
   const [filter, setFilter] = useState<string>('');
@@ -121,7 +121,7 @@ export default function App() {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-base font-semibold tracking-tight text-white">
-                {workspace?.repo.name || 'MultiStremio'} CloudStream Extension
+                {workspace?.repo.name || 'Addension'} CloudStream Extension
               </h1>
               {workspace?.plugin.version !== null && workspace?.plugin.version !== undefined && (
                 <span className="rounded bg-indigo-500/15 border border-indigo-400/25 px-2 py-0.5 text-xs font-mono text-indigo-300">

@@ -25,11 +25,11 @@ interface FileEntry {
 
 const CONFIG_PATHS = [
   'repo.json',
-  'MultiStremio/build.gradle.kts',
+  'Addension/build.gradle.kts',
   'build.gradle.kts',
   'settings.gradle.kts',
   'gradle.properties',
-  'MultiStremio/src/main/AndroidManifest.xml',
+  'Addension/src/main/AndroidManifest.xml',
   '.github/workflows/build.yml',
   'README.md',
 ];
@@ -40,8 +40,8 @@ function isAllowedExtensionPath(relPath: string): boolean {
   if (normalized.startsWith('..') || normalized.includes('/../')) return false;
   if (CONFIG_PATHS.includes(normalized)) return true;
   return (
-    (normalized.startsWith('MultiStremio/src/main/') ||
-      normalized.startsWith('MultiStremio/src/test/')) &&
+    (normalized.startsWith('Addension/src/main/') ||
+      normalized.startsWith('Addension/src/test/')) &&
     (normalized.endsWith('.kt') || normalized.endsWith('.xml'))
   );
 }
@@ -120,9 +120,9 @@ async function startServer() {
     try {
       const [repoRaw, pluginGradleRaw, sourceFiles, testFiles] = await Promise.all([
         fs.readFile(path.resolve(ROOT_DIR, 'repo.json'), 'utf8').catch(() => '{}'),
-        fs.readFile(path.resolve(ROOT_DIR, 'MultiStremio/build.gradle.kts'), 'utf8').catch(() => ''),
-        listKotlinDir('MultiStremio/src/main/kotlin/com/multistremio', 'source'),
-        listKotlinDir('MultiStremio/src/test/kotlin/com/multistremio', 'test'),
+        fs.readFile(path.resolve(ROOT_DIR, 'Addension/build.gradle.kts'), 'utf8').catch(() => ''),
+        listKotlinDir('Addension/src/main/kotlin/com/multistremio', 'source'),
+        listKotlinDir('Addension/src/test/kotlin/com/multistremio', 'test'),
       ]);
 
       let repo: Record<string, unknown> = {};
@@ -263,7 +263,7 @@ export class ErrorOverlay extends HTMLElement {}
   }
 
   app.listen(PORT, HOST, () => {
-    console.log(`MultiStremio workspace server listening on http://${HOST}:${PORT}`);
+    console.log(`Addension workspace server listening on http://${HOST}:${PORT}`);
   });
 }
 
