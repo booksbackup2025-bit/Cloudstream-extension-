@@ -112,6 +112,16 @@ jobs:
           git init -q -b builds
           cp ../publish-artifact/*.cs3 .
           cp ../publish-artifact/plugins.json .
+          python3 -c '
+          import json, os
+          with open("../repo.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          repo = os.environ["GITHUB_REPOSITORY"]
+          data["pluginLists"] = [f"https://raw.githubusercontent.com/{repo}/builds/plugins.json"]
+          with open("repo.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          '
           git config user.email "actions@github.com"
           git config user.name "GitHub Actions"
           git add .

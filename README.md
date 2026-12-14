@@ -14,11 +14,11 @@ Open **Settings → Extensions → MultiStremio → Addons → [addon] → Choos
 
 ## Install in CloudStream
 
-After this repository has been pushed to GitHub, add this repository manifest in CloudStream → Settings → Extensions → Add repository:
+After this repository has been pushed to GitHub (and the **Build** workflow publishes to the `builds` branch), add this repository manifest in CloudStream → Settings → Extensions → Add repository:
 
 `https://raw.githubusercontent.com/booksbackup2025-bit/Cloudstream-extension-/main/repo.json`
 
-The manifest points to the generated `plugins.json` index in the `builds` branch. After adding the repository, install **MultiStremio** from the extension list.
+The manifest points to the generated `plugins.json` index in the `builds` branch (GitHub Actions also generates `repo.json` on the `builds` branch automatically). After adding the repository, install **MultiStremio** from the extension list.
 
 ## Build and publishing
 

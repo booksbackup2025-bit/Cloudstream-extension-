@@ -406,7 +406,7 @@ object StreamDiagnostics {
         }
         if (candidates.isEmpty()) return FilterImpactEstimate(0, 0, 0, emptyMap(), sampled = false)
         val universalPrepared = StreamFilter.PreparedFilter(universalFilter)
-        val addonPrepared = rule.addonFilter?.let(StreamFilter::PreparedFilter)
+        val addonPrepared = rule.addonFilter?.let { StreamFilter.PreparedFilter(it) }
         val addonCap = listOfNotNull(
             if (rule.useUniversalFilter) universalFilter.maxPerAddon.takeIf { it > 0 } else null,
             rule.addonFilter?.maxPerAddon?.takeIf { it > 0 },

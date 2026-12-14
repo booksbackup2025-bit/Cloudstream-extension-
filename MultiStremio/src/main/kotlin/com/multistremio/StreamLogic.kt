@@ -1265,7 +1265,7 @@ object StreamPipeline {
         val perAddon = HashMap<Int, Int>()
         val result = ArrayList<ParsedStream>(minOf(sorted.size, filter.maxTotal.takeIf { it > 0 } ?: sorted.size))
         for (stream in sorted) {
-            val passingSources = passingSourcesByStream[stream] ?: listOf(stream)
+            val passingSources = passingSourcesByStream?.get(stream) ?: listOf(stream)
             val chosenSource = passingSources.firstOrNull { source ->
                 val cap = capForAddon(source.addonIndex)
                 cap <= 0 || (perAddon[source.addonIndex] ?: 0) < cap
