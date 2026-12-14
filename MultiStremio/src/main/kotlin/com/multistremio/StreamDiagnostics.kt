@@ -310,12 +310,24 @@ object StreamDiagnostics {
     fun latestPreview(): ParsedStream? = latestFilterCandidates?.firstOrNull()
 
     /** Re-evaluates the bounded last-lookup sample with exactly the same checks as stream filtering. */
-    fun filterImpact(filter: FilterSettings): FilterImpactEstimate? {
+    fun filterImpact(filter: FilterSettings): FilterImpactEstimate? =
+        filterImpact(filter, emptyMap())
+
+    fun filterImpact(
+        universalFilter: FilterSettings,
+        addonRules: Map<Int, AddonFilterRule>,
+    ): FilterImpactEstimate? {
         val candidates = latestFilterCandidates ?: return null
         if (candidates.isEmpty()) return FilterImpactEstimate(0, 0, 0, emptyMap(), sampled = false)
+        val universalPrepared = StreamFilter.PreparedFilter(universalFilter)
+        val addonPrepared = addonRules.mapNotNull { (index, rule) ->
+            rule.addonFilter?.let { index to StreamFilter.PreparedFilter(it) }
+        }.toMap()
         val reasons = linkedMapOf<String, Int>()
         candidates.forEach { candidate ->
-            StreamFilter.failureReason(candidate, filter)?.let { reason -> reasons[reason] = (reasons[reason] ?: 0) + 1 }
+            val rule = addonRules[candidate.addonIndex] ?: AddonFilterRule()
+            StreamFilter.failureReason(candidate, universalPrepared, rule, addonPrepared[candidate.addonIndex])
+                ?.let { reason -> reasons[reason] = (reasons[reason] ?: 0) + 1 }
         }
         val fullCount = latestSnapshot?.playableCandidates ?: candidates.size
         val sampleHidden = reasons.values.sum()
@@ -324,6 +336,27 @@ object StreamDiagnostics {
             (sampleHidden.toDouble() * fullCount / candidates.size).roundToInt().coerceIn(0, fullCount)
         } else sampleHidden
         return FilterImpactEstimate(candidates.size, fullCount, estimatedHidden, reasons, sampled)
+    }
+
+    fun filterImpactForAddon(
+        addonIndex: Int,
+        universalFilter: FilterSettings,
+        rule: AddonFilterRule,
+    ): FilterImpactEstimate? {
+        val allCandidates = latestFilterCandidates ?: return null
+        val candidates = allCandidates.filter { it.addonIndex == addonIndex }
+        if (candidates.isEmpty()) return FilterImpactEstimate(0, 0, 0, emptyMap(), sampled = false)
+        val universalPrepared = StreamFilter.PreparedFilter(universalFilter)
+        val addonPrepared = rule.addonFilter?.let(StreamFilter::PreparedFilter)
+        val reasons = linkedMapOf<String, Int>()
+        candidates.forEach { candidate ->
+            StreamFilter.failureReason(candidate, universalPrepared, rule, addonPrepared)
+                ?.let { reason -> reasons[reason] = (reasons[reason] ?: 0) + 1 }
+        }
+        val sampleHidden = reasons.values.sum()
+        val fullSnapshotCount = latestSnapshot?.playableCandidates ?: allCandidates.size
+        val sampled = fullSnapshotCount > allCandidates.size
+        return FilterImpactEstimate(candidates.size, candidates.size, sampleHidden, reasons, sampled)
     }
 
     /** Keep only the text and parsed attributes needed by StreamFilter; discard every target/header. */
@@ -338,6 +371,7 @@ object StreamDiagnostics {
         val safeFilename = clean(stream.raw.behaviorHints?.filename)
         val safeText = listOfNotNull(safeName, safeTitle, safeDescription, safeFilename)
             .joinToString(" ").ifBlank { clean(stream.text).orEmpty() }.take(4_096)
+            .lowercase(java.util.Locale.ROOT)
         val raw = RawStream(
             name = safeName,
             title = safeTitle,

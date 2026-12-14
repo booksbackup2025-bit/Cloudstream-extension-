@@ -37,9 +37,16 @@ internal object SettingsSearchIndex {
                 addon.name,
                 "Addons · ${if (addon.enabled) "Enabled" else "Disabled"}",
                 addon.name,
-                listOf("addon", "source", "catalogs", "streams", "metadata", "subtitles"),
+                listOf("addon", "source", "catalogs", "streams", "metadata", "subtitles", "filter", "universal filter"),
                 seedQuery = false,
             ) { AddonsSettingsScreen.showAddon(ctx, addon) }
+            add(
+                "${addon.name} filters",
+                "Filters · Per-addon",
+                "",
+                listOf("filter", "addon filter", "universal filter", "custom filter", addon.name),
+                seedQuery = false,
+            ) { FiltersSettingsScreen.showAddon(ctx, addon) }
         }
         add("Add addon", "Sources", "add", listOf("manifest", "URL", "paste")) {
             AddonsSettingsScreen.show(ctx)
@@ -82,9 +89,10 @@ internal object SettingsSearchIndex {
             Triple("Strict language", "strict language", listOf("unknown language")),
             Triple("Maximum results per addon", "per addon", listOf("limit")),
             Triple("Maximum results total", "maximum", listOf("limit")),
+            Triple("Universal filter per addon", "", listOf("addon filter", "universal filter", "enable", "disable", "toggle", "per addon")),
         )
         filters.forEach { (title, query, keywords) ->
-            add(title, "Filters", query, keywords) { FiltersSettingsScreen.show(ctx) }
+            add(title, "Filters", query, keywords, seedQuery = false) { FiltersSettingsScreen.show(ctx) }
         }
 
         val sorting = listOf(

@@ -43,6 +43,12 @@ data class AddonConfig(
     var timeoutSec: Int? = null,
     /** Zero means no per-addon cap. */
     var maxLinks: Int = 0,
+    /** When true (default), the global Filters tab rules also apply to this addon's streams. */
+    var useUniversalFilter: Boolean = true,
+    /** When true, [addonFilter] applies specifically to streams from this addon. */
+    var useAddonFilter: Boolean = false,
+    /** Stream filter overrides scoped to this addon only. */
+    var addonFilter: FilterSettings = FilterSettings(),
 )
 
 /** Updates an addon's persisted enabled state without mutating a menu snapshot. */
@@ -87,6 +93,36 @@ data class FilterSettings(
     var maxPerAddon: Int = 0,
     var maxTotal: Int = 0,
 )
+
+data class AddonFilterRule(
+    val useUniversalFilter: Boolean = true,
+    val addonFilter: FilterSettings? = null,
+)
+
+fun FilterSettings.deepCopy(): FilterSettings = copy(
+    allowedResolutions = allowedResolutions.toMutableList(),
+    excludeKeywords = excludeKeywords.toMutableList(),
+    requireKeywords = requireKeywords.toMutableList(),
+    requireLanguages = requireLanguages.toMutableList(),
+)
+
+private fun FilterSettings.sanitizeInPlace() {
+    val validResolutions = setOf(2160, 1440, 1080, 720, 576, 480, 360, 240, 0)
+    allowedResolutions = allowedResolutions
+        .filter { it in validResolutions }
+        .distinct()
+        .toMutableList()
+    hevcMode = hevcMode.coerceIn(MODE_ANY, MODE_ONLY)
+    hdrMode = hdrMode.coerceIn(MODE_ANY, MODE_ONLY)
+    minSizeMb = minSizeMb.coerceAtLeast(0)
+    maxSizeGb = maxSizeGb.coerceAtLeast(0)
+    minSeeders = minSeeders.coerceAtLeast(0)
+    maxPerAddon = maxPerAddon.coerceAtLeast(0)
+    maxTotal = maxTotal.coerceAtLeast(0)
+    excludeKeywords = excludeKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    requireKeywords = requireKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    requireLanguages = requireLanguages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+}
 
 data class SortCriterionSetting(
     var id: String = "resolution",
@@ -377,12 +413,7 @@ data class ProfileSnapshot(
 )
 
 fun Settings.profileSnapshot(): ProfileSnapshot = ProfileSnapshot(
-    filter = filter.copy(
-        allowedResolutions = filter.allowedResolutions.toMutableList(),
-        excludeKeywords = filter.excludeKeywords.toMutableList(),
-        requireKeywords = filter.requireKeywords.toMutableList(),
-        requireLanguages = filter.requireLanguages.toMutableList(),
-    ),
+    filter = filter.deepCopy(),
     sort = sort.copy(
         preferKeywords = sort.preferKeywords.toMutableList(),
         preferLanguages = sort.preferLanguages.toMutableList(),
@@ -397,13 +428,8 @@ fun Settings.profileSnapshot(): ProfileSnapshot = ProfileSnapshot(
 )
 
 fun Settings.applyProfile(profile: ProfileSnapshot) {
-    filter = profile.filter.copy(
-        allowedResolutions = profile.filter.allowedResolutions.toMutableList(),
-        excludeKeywords = profile.filter.excludeKeywords.toMutableList(),
-        requireKeywords = profile.filter.requireKeywords.toMutableList(),
-        requireLanguages = profile.filter.requireLanguages.toMutableList(),
-    )
-    sort = profile.sort.copy(
+    filter = profile.filter.deepCopy()
+    sort = sort.copy(
         preferKeywords = profile.sort.preferKeywords.toMutableList(),
         preferLanguages = profile.sort.preferLanguages.toMutableList(),
         preferCodecs = profile.sort.preferCodecs.toMutableList(),
@@ -448,19 +474,25 @@ data class Settings(
  * Copies every mutable settings collection while sharing immutable strings and cached manifest
  * text. Provider code uses this before iterating settings that the UI can update concurrently.
  */
+fun Settings.addonFilterRules(): Map<Int, AddonFilterRule> =
+    addons.withIndex().associate { (index, addon) ->
+        index to AddonFilterRule(
+            useUniversalFilter = addon.useUniversalFilter,
+            addonFilter = if (addon.useAddonFilter) addon.addonFilter else null,
+        )
+    }
+
 fun Settings.snapshot(): Settings = copy(
     addons = addons.map { addon ->
-        addon.copy(hiddenCatalogs = addon.hiddenCatalogs.toMutableList())
+        addon.copy(
+            hiddenCatalogs = addon.hiddenCatalogs.toMutableList(),
+            addonFilter = addon.addonFilter.deepCopy(),
+        )
     }.toMutableList(),
     catalogOrder = catalogOrder.toMutableList(),
     externalRows = externalRows.map { it.copy() }.toMutableList(),
     customCatalogNames = customCatalogNames.toMutableMap(),
-    filter = filter.copy(
-        allowedResolutions = filter.allowedResolutions.toMutableList(),
-        excludeKeywords = filter.excludeKeywords.toMutableList(),
-        requireKeywords = filter.requireKeywords.toMutableList(),
-        requireLanguages = filter.requireLanguages.toMutableList(),
-    ),
+    filter = filter.deepCopy(),
     sort = sort.copy(
         preferKeywords = sort.preferKeywords.toMutableList(),
         preferLanguages = sort.preferLanguages.toMutableList(),
@@ -501,21 +533,7 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
     manifestRefreshSchedule = manifestRefreshSchedule.uppercase(Locale.ROOT)
         .takeIf { it in setOf("MANUAL", "WEEKLY", "DAILY") } ?: "DAILY"
 
-    val validResolutions = setOf(2160, 1440, 1080, 720, 576, 480, 360, 240, 0)
-    filter.allowedResolutions = filter.allowedResolutions
-        .filter { it in validResolutions }
-        .distinct()
-        .toMutableList()
-    filter.hevcMode = filter.hevcMode.coerceIn(MODE_ANY, MODE_ONLY)
-    filter.hdrMode = filter.hdrMode.coerceIn(MODE_ANY, MODE_ONLY)
-    filter.minSizeMb = filter.minSizeMb.coerceAtLeast(0)
-    filter.maxSizeGb = filter.maxSizeGb.coerceAtLeast(0)
-    filter.minSeeders = filter.minSeeders.coerceAtLeast(0)
-    filter.maxPerAddon = filter.maxPerAddon.coerceAtLeast(0)
-    filter.maxTotal = filter.maxTotal.coerceAtLeast(0)
-    filter.excludeKeywords = filter.excludeKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-    filter.requireKeywords = filter.requireKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-    filter.requireLanguages = filter.requireLanguages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    filter.sanitizeInPlace()
 
     sort.preset = if (sort.preset.equals("CUSTOM", true)) "CUSTOM" else SortPreset.from(sort.preset).name
     sort.preferKeywords = sort.preferKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
@@ -554,6 +572,7 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
             addon.timeoutSec = addon.timeoutSec?.coerceIn(5, 180)
             addon.maxLinks = addon.maxLinks.coerceIn(0, 50_000)
             addon.hiddenCatalogs = addon.hiddenCatalogs.filter { it.isNotBlank() }.distinct().toMutableList()
+            addon.addonFilter.sanitizeInPlace()
         }
         .toMutableList()
     catalogOrder = catalogOrder.filter { it.isNotBlank() }.distinct().toMutableList()

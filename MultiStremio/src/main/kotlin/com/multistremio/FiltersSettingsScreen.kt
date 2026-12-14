@@ -4,9 +4,24 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
 
 internal object FiltersSettingsScreen {
     fun show(ctx: Context) = filtersPage(ctx)
+
+    fun showAddon(
+        ctx: Context,
+        addon: AddonConfig,
+        back: () -> Unit = { AddonsSettingsScreen.showAddon(ctx, addon) },
+    ) = addonFiltersPage(ctx, addon, back)
+
+    internal fun addonFilterStatusLabel(addon: AddonConfig): String = when {
+        addon.useUniversalFilter && addon.useAddonFilter -> "Universal + custom"
+        addon.useUniversalFilter -> "Universal"
+        addon.useAddonFilter -> "Custom only"
+        else -> "Off"
+    }
 
     private val RES_OPTIONS = listOf(
         2160 to "4K", 1440 to "1440p", 1080 to "1080p", 720 to "720p",
@@ -18,10 +33,23 @@ internal object FiltersSettingsScreen {
             ctx,
             key = "page:filters",
             title = "Filters",
-            description = "Decide which streams are allowed. Changes apply to the next lookup.",
+            description = "Universal stream rules applied to all addons unless turned off per addon. Changes apply to the next lookup.",
             back = { MainMenuSettingsScreen.show(ctx) },
         ) { body, colors ->
             filtersBody(ctx, colors, Config.snapshot(), body)
+        }
+    }
+
+    private fun addonFiltersPage(ctx: Context, addon: AddonConfig, back: () -> Unit) {
+        val current = Config.snapshot().addons.firstOrNull { it.id == addon.id } ?: addon
+        settingsPage(
+            ctx,
+            key = "page:addon-filters:${current.id}",
+            title = "${current.name} filters",
+            description = "Toggle the universal filter from the Filters tab or define stream rules specifically for ${current.name}.",
+            back = back,
+        ) { body, colors ->
+            addonFiltersBody(ctx, colors, Config.snapshot(), current, body, back)
         }
     }
 
@@ -32,6 +60,15 @@ internal object FiltersSettingsScreen {
         body: LinearLayout,
     ) = filtersBody(ctx, colors, settings, body)
 
+    private class FilterControlsHandles(
+        val hevcSegment: View,
+        val hdrSegment: View,
+        val hevcBlock: View,
+        val hdrBlock: View,
+        val resolutionGrid: View,
+        val resolutionBlock: View,
+    )
+
     private fun filtersBody(ctx: Context, colors: Palette, settings: Settings, body: LinearLayout) {
         val f = settings.filter
         val again = { filtersPage(ctx) }
@@ -40,15 +77,11 @@ internal object FiltersSettingsScreen {
         val allResolutions = RES_OPTIONS.map { it.first }
         val resolutionLabels = RES_OPTIONS.map { it.second }
         lateinit var presetSegment: View
-        lateinit var hevcSegment: View
-        lateinit var hdrSegment: View
         lateinit var presetBlock: View
-        lateinit var hevcBlock: View
-        lateinit var hdrBlock: View
-        lateinit var resolutionGrid: View
-        lateinit var resolutionBlock: View
-        lateinit var impactSummaryView: android.widget.TextView
-        lateinit var impactDetailView: android.widget.TextView
+        lateinit var impactSummaryView: TextView
+        lateinit var impactDetailView: TextView
+        lateinit var controls: FilterControlsHandles
+
         fun refreshFilterIndicators() {
             val current = Config.snapshot()
             val currentPresetIndex = when (current.filterPreset.uppercase()) {
@@ -59,40 +92,15 @@ internal object FiltersSettingsScreen {
             }
             updateControlValue(presetBlock, "Filter preset", presetOptions[currentPresetIndex])
             updateSegmentedControl(ctx, colors, presetSegment, presetOptions, currentPresetIndex)
-            updateControlValue(hevcBlock, "HEVC / x265", modeOptions[current.filter.hevcMode.coerceIn(0, 2)])
-            updateSegmentedControl(ctx, colors, hevcSegment, modeOptions, current.filter.hevcMode.coerceIn(0, 2))
-            updateControlValue(hdrBlock, "HDR / Dolby Vision", modeOptions[current.filter.hdrMode.coerceIn(0, 2)])
-            updateSegmentedControl(ctx, colors, hdrSegment, modeOptions, current.filter.hdrMode.coerceIn(0, 2))
-            val selectedResolutions = if (current.filter.allowedResolutions.isEmpty()) allResolutions.toSet()
-                else current.filter.allowedResolutions.toSet()
-            updateControlValue(
-                resolutionBlock,
-                "Allowed resolutions",
-                if (selectedResolutions.size == allResolutions.size) "Any" else "${selectedResolutions.size} selected",
+            refreshSharedIndicators(ctx, colors, controls, current.filter, modeOptions, allResolutions, resolutionLabels)
+
+            val impact = StreamDiagnostics.filterImpact(current.filter, current.addonFilterRules())
+            bindImpactViews(
+                impact,
+                impactSummaryView,
+                impactDetailView,
+                emptyMessage = "No playable links were found in the last lookup.",
             )
-            updateChoiceChipGrid(
-                ctx, colors, resolutionGrid, resolutionLabels,
-                RES_OPTIONS.indices.filterTo(mutableSetOf()) { RES_OPTIONS[it].first in selectedResolutions },
-            )
-            val impact = StreamDiagnostics.filterImpact(current.filter)
-            impactSummaryView.text = when {
-                impact == null -> "Run a stream lookup to preview how these filters affect links."
-                impact.totalCandidates == 0 -> "No playable links were found in the last lookup."
-                else -> "About ${impact.hidden} of ${impact.totalCandidates} links hidden" +
-                    if (impact.sampled) " (sampled)" else ""
-            }
-            impactDetailView.text = impact?.reasons.orEmpty().entries
-                .sortedByDescending { it.value }
-                .take(3)
-                .joinToString(" · ") { "${it.key}: ${it.value}" }
-                .ifBlank { "Updates as you change filters" }
-        }
-        fun section(label: String, card: LinearLayout) {
-            body.addView(sectionLabel(ctx, colors, label))
-            body.addView(card, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(ctx, 8) })
         }
 
         val presetCard = settingsCard(ctx, colors)
@@ -116,57 +124,285 @@ internal object FiltersSettingsScreen {
             presetSegment,
         )
         addCardRow(ctx, colors, presetCard, presetBlock)
-        section("Quick preset", presetCard)
+        addSection(ctx, colors, body, "Quick preset", presetCard)
 
-        val impact = StreamDiagnostics.filterImpact(f)
+        val impact = StreamDiagnostics.filterImpact(f, settings.addonFilterRules())
         body.addView(sectionLabel(ctx, colors, "Last lookup"))
         val impactCard = settingsCard(ctx, colors)
-        val impactSummary = when {
-            impact == null -> "Run a stream lookup to preview how these filters affect links."
-            impact.totalCandidates == 0 -> "No playable links were found in the last lookup."
-            else -> "About ${impact.hidden} of ${impact.totalCandidates} links hidden" +
-                if (impact.sampled) " (sampled)" else ""
-        }
         addCardRow(ctx, colors, impactCard, LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(ctx, 12), dp(ctx, 11), dp(ctx, 12), dp(ctx, 11))
-            impactSummaryView = text(ctx, impactSummary, 13f, colors.primary, true)
+            impactSummaryView = text(ctx, "", 13f, colors.primary, true)
             addView(impactSummaryView)
-            val reasons = impact?.reasons.orEmpty().entries
-                .sortedByDescending { it.value }
-                .take(3)
-                .joinToString(" · ") { "${it.key}: ${it.value}" }
-            val detail = if (reasons.isBlank()) "Updates as you change filters" else reasons
-            impactDetailView = text(ctx, detail, 11f, colors.secondary).apply { setPadding(0, dp(ctx, 3), 0, 0) }
+            impactDetailView = text(ctx, "", 11f, colors.secondary).apply { setPadding(0, dp(ctx, 3), 0, 0) }
             addView(impactDetailView)
+            bindImpactViews(
+                impact,
+                impactSummaryView,
+                impactDetailView,
+                emptyMessage = "No playable links were found in the last lookup.",
+            )
         })
         body.addView(impactCard, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { bottomMargin = dp(ctx, 8) })
 
+        controls = renderFilterRuleControls(
+            ctx = ctx,
+            colors = colors,
+            body = body,
+            f = f,
+            includeMaxTotal = true,
+            maxPerAddonTitle = "Maximum results per addon",
+            readFilter = { Config.snapshot().filter },
+            updateFilter = { update -> saveSettings(ctx) { filter.update() } },
+            onCancelNavigation = again,
+            onControlChanged = { refreshFilterIndicators() },
+            onAfterDialogEdit = again,
+        )
+
+        if (settings.addons.isNotEmpty()) {
+            val perAddonCard = settingsCard(ctx, colors)
+            settings.addons.forEach { addon ->
+                addCardRow(ctx, colors, perAddonCard, switchActionRow(
+                    ctx = ctx,
+                    colors = colors,
+                    title = addon.name,
+                    summary = if (addon.useUniversalFilter) "Universal filter on" else "Universal filter off",
+                    value = addonFilterStatusLabel(addon),
+                    checked = addon.useUniversalFilter,
+                    switchDescription = "Use universal filter for ${addon.name}",
+                    actionDescription = "Open ${addon.name} filters",
+                    onAction = { addonFiltersPage(ctx, addon) { filtersPage(ctx) } },
+                ) { enabled, updateDisplay ->
+                    saveSettings(ctx) { addons.firstOrNull { it.id == addon.id }?.useUniversalFilter = enabled }
+                    val updated = Config.snapshot().addons.firstOrNull { it.id == addon.id }
+                        ?: addon.copy(useUniversalFilter = enabled)
+                    updateDisplay(
+                        if (updated.useUniversalFilter) "Universal filter on" else "Universal filter off",
+                        addonFilterStatusLabel(updated),
+                    )
+                    refreshFilterIndicators()
+                })
+            }
+            addSection(ctx, colors, body, "Universal filter per addon", perAddonCard)
+        }
+    }
+
+    private fun addonFiltersBody(
+        ctx: Context,
+        colors: Palette,
+        settings: Settings,
+        addon: AddonConfig,
+        body: LinearLayout,
+        back: () -> Unit,
+    ) {
+        val a = settings.addons.firstOrNull { it.id == addon.id } ?: addon
+        val again = { addonFiltersPage(ctx, a, back) }
+        val modeOptions = listOf("Any", "Hide", "Only")
+        val allResolutions = RES_OPTIONS.map { it.first }
+        val resolutionLabels = RES_OPTIONS.map { it.second }
+
+        var syncingCustomToggle = false
+        lateinit var customToggleRow: View
+        var customToggleSwitch: Switch? = null
+        lateinit var impactSummaryView: TextView
+        lateinit var impactDetailView: TextView
+        lateinit var controls: FilterControlsHandles
+
+        fun saveAddon(block: AddonConfig.() -> Unit) {
+            saveSettings(ctx) { addons.firstOrNull { it.id == a.id }?.block() }
+        }
+
+        fun refreshAddonIndicators() {
+            val currentSettings = Config.snapshot()
+            val currentIndex = currentSettings.addons.indexOfFirst { it.id == a.id }
+            val currentAddon = if (currentIndex >= 0) currentSettings.addons[currentIndex] else a
+            refreshSharedIndicators(
+                ctx, colors, controls, currentAddon.addonFilter, modeOptions, allResolutions, resolutionLabels,
+            )
+
+            customToggleSwitch?.let { toggle ->
+                if (toggle.isChecked != currentAddon.useAddonFilter) {
+                    syncingCustomToggle = true
+                    toggle.isChecked = currentAddon.useAddonFilter
+                    syncingCustomToggle = false
+                }
+            }
+            customToggleRow.contentDescription =
+                "Enable addon-specific filters, ${if (currentAddon.useAddonFilter) "on" else "off"}"
+
+            val impact = if (currentIndex >= 0) {
+                StreamDiagnostics.filterImpactForAddon(
+                    currentIndex,
+                    currentSettings.filter,
+                    AddonFilterRule(
+                        useUniversalFilter = currentAddon.useUniversalFilter,
+                        addonFilter = if (currentAddon.useAddonFilter) currentAddon.addonFilter else null,
+                    ),
+                )
+            } else null
+            bindImpactViews(
+                impact,
+                impactSummaryView,
+                impactDetailView,
+                emptyMessage = "No links from ${currentAddon.name} were found in the last lookup.",
+            )
+        }
+
+        val behaviorCard = settingsCard(ctx, colors)
+        addCardRow(ctx, colors, behaviorCard, switchRow(
+            ctx, colors,
+            "Use universal filter",
+            "Apply the global Filters tab rules to this addon (on by default)",
+            a.useUniversalFilter,
+        ) { enabled ->
+            saveAddon { useUniversalFilter = enabled }
+            refreshAddonIndicators()
+        })
+        customToggleRow = switchRow(
+            ctx, colors,
+            "Enable addon-specific filters",
+            "Apply the custom rules below only to ${a.name}",
+            a.useAddonFilter,
+        ) { enabled ->
+            if (!syncingCustomToggle) {
+                saveAddon { useAddonFilter = enabled }
+                refreshAddonIndicators()
+            }
+        }
+        customToggleSwitch = findSwitchView(customToggleRow)
+        addCardRow(ctx, colors, behaviorCard, customToggleRow)
+        addCardRow(ctx, colors, behaviorCard, valueRow(
+            ctx, colors,
+            "Copy universal filter",
+            "Start from your current global Filters tab rules",
+            "Copy",
+        ) {
+            saveSettings(ctx) {
+                val universalCopy = filter.deepCopy()
+                addons.firstOrNull { it.id == a.id }?.let { target ->
+                    target.addonFilter = universalCopy
+                    target.useAddonFilter = true
+                }
+            }
+            again()
+        })
+        addCardRow(ctx, colors, behaviorCard, valueRow(
+            ctx, colors,
+            "Reset addon filters",
+            "Clear custom rules for ${a.name}",
+            "Reset",
+        ) {
+            confirm(
+                ctx,
+                "Reset ${a.name} filters?",
+                "Custom filter rules for ${a.name} will be cleared. Your universal filter toggle stays unchanged.",
+                onCancel = again,
+            ) {
+                saveAddon {
+                    addonFilter = FilterSettings()
+                    useAddonFilter = false
+                }
+                again()
+            }
+        })
+        addSection(ctx, colors, body, "Filter behavior", behaviorCard)
+
+        val addonIndex = settings.addons.indexOfFirst { it.id == a.id }
+        val impact = if (addonIndex >= 0) {
+            StreamDiagnostics.filterImpactForAddon(
+                addonIndex,
+                settings.filter,
+                AddonFilterRule(
+                    useUniversalFilter = a.useUniversalFilter,
+                    addonFilter = if (a.useAddonFilter) a.addonFilter else null,
+                ),
+            )
+        } else null
+        body.addView(sectionLabel(ctx, colors, "Last lookup"))
+        val impactCard = settingsCard(ctx, colors)
+        addCardRow(ctx, colors, impactCard, LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(ctx, 12), dp(ctx, 11), dp(ctx, 12), dp(ctx, 11))
+            impactSummaryView = text(ctx, "", 13f, colors.primary, true)
+            addView(impactSummaryView)
+            impactDetailView = text(ctx, "", 11f, colors.secondary).apply { setPadding(0, dp(ctx, 3), 0, 0) }
+            addView(impactDetailView)
+            bindImpactViews(
+                impact,
+                impactSummaryView,
+                impactDetailView,
+                emptyMessage = "No links from ${a.name} were found in the last lookup.",
+            )
+        })
+        body.addView(impactCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(ctx, 8) })
+
+        controls = renderFilterRuleControls(
+            ctx = ctx,
+            colors = colors,
+            body = body,
+            f = a.addonFilter,
+            includeMaxTotal = false,
+            maxPerAddonTitle = "Maximum results from this addon",
+            readFilter = {
+                Config.snapshot().addons.firstOrNull { it.id == a.id }?.addonFilter ?: FilterSettings()
+            },
+            updateFilter = { update ->
+                saveAddon {
+                    useAddonFilter = true
+                    addonFilter.update()
+                }
+            },
+            onCancelNavigation = again,
+            onControlChanged = { refreshAddonIndicators() },
+            onAfterDialogEdit = again,
+        )
+    }
+
+    private fun renderFilterRuleControls(
+        ctx: Context,
+        colors: Palette,
+        body: LinearLayout,
+        f: FilterSettings,
+        includeMaxTotal: Boolean,
+        maxPerAddonTitle: String,
+        readFilter: () -> FilterSettings,
+        updateFilter: (FilterSettings.() -> Unit) -> Unit,
+        onCancelNavigation: () -> Unit,
+        onControlChanged: () -> Unit,
+        onAfterDialogEdit: () -> Unit,
+    ): FilterControlsHandles {
+        val modeOptions = listOf("Any", "Hide", "Only")
+        val allResolutions = RES_OPTIONS.map { it.first }
+        val resolutionLabels = RES_OPTIONS.map { it.second }
+
         val qualityCard = settingsCard(ctx, colors)
         val selectedResolutions = if (f.allowedResolutions.isEmpty()) allResolutions.toSet()
-            else f.allowedResolutions.toSet()
-        resolutionGrid = choiceChipGrid(
+        else f.allowedResolutions.toSet()
+        val resolutionGrid = choiceChipGrid(
             ctx, colors, resolutionLabels,
             RES_OPTIONS.indices.filterTo(mutableSetOf()) { RES_OPTIONS[it].first in selectedResolutions },
             columns = 3,
         ) { index ->
-            val current = Config.snapshot().filter.allowedResolutions
+            val current = readFilter().allowedResolutions
             val allowed = (if (current.isEmpty()) allResolutions.toMutableSet() else current.toMutableSet())
             val resolution = RES_OPTIONS[index].first
             if (resolution in allowed) allowed.remove(resolution) else allowed.add(resolution)
-            saveSettings(ctx) {
-                filter.allowedResolutions = if (allowed.size == allResolutions.size) {
+            updateFilter {
+                allowedResolutions = if (allowed.size == allResolutions.size) {
                     mutableListOf()
                 } else {
                     allResolutions.filter { it in allowed }.toMutableList()
                 }
             }
-            refreshFilterIndicators()
+            onControlChanged()
         }
-        resolutionBlock = controlBlock(
+        val resolutionBlock = controlBlock(
             ctx, colors,
             "Allowed resolutions",
             if (selectedResolutions.size == allResolutions.size) "Any" else "${selectedResolutions.size} selected",
@@ -176,61 +412,73 @@ internal object FiltersSettingsScreen {
         addCardRow(ctx, colors, qualityCard, resolutionBlock)
         addCardRow(ctx, colors, qualityCard, switchRow(
             ctx, colors, "Hide CAM / telesync", "Remove cinema recordings", f.hideCam,
-        ) { enabled -> saveSettings(ctx) { filter.hideCam = enabled }; refreshFilterIndicators() })
-        hevcSegment = segmentedControl(ctx, colors, modeOptions, f.hevcMode.coerceIn(0, 2)) { mode ->
-            saveSettings(ctx) { filter.hevcMode = mode }
-            refreshFilterIndicators()
+        ) { enabled ->
+            updateFilter { hideCam = enabled }
+            onControlChanged()
+        })
+        val hevcSegment = segmentedControl(ctx, colors, modeOptions, f.hevcMode.coerceIn(0, 2)) { mode ->
+            updateFilter { hevcMode = mode }
+            onControlChanged()
         }
-        hevcBlock = controlBlock(
+        val hevcBlock = controlBlock(
             ctx, colors, "HEVC / x265", modeOptions[f.hevcMode.coerceIn(0, 2)],
             "Control streams encoded with HEVC.",
             hevcSegment,
         )
         addCardRow(ctx, colors, qualityCard, hevcBlock)
-        hdrSegment = segmentedControl(ctx, colors, modeOptions, f.hdrMode.coerceIn(0, 2)) { mode ->
-            saveSettings(ctx) { filter.hdrMode = mode }
-            refreshFilterIndicators()
+        val hdrSegment = segmentedControl(ctx, colors, modeOptions, f.hdrMode.coerceIn(0, 2)) { mode ->
+            updateFilter { hdrMode = mode }
+            onControlChanged()
         }
-        hdrBlock = controlBlock(
+        val hdrBlock = controlBlock(
             ctx, colors, "HDR / Dolby Vision", modeOptions[f.hdrMode.coerceIn(0, 2)],
             "Control HDR and Dolby Vision streams.",
             hdrSegment,
         )
         addCardRow(ctx, colors, qualityCard, hdrBlock)
-        section("Quality", qualityCard)
+        addSection(ctx, colors, body, "Quality", qualityCard)
 
         val sourceCard = settingsCard(ctx, colors)
         addCardRow(ctx, colors, sourceCard, switchRow(
             ctx, colors, "Hide magnet links", "Remove torrent magnet links", f.hideMagnets,
-        ) { enabled -> saveSettings(ctx) { filter.hideMagnets = enabled }; refreshFilterIndicators() })
+        ) { enabled ->
+            updateFilter { hideMagnets = enabled }
+            onControlChanged()
+        })
         addCardRow(ctx, colors, sourceCard, switchRow(
             ctx, colors, "Hide uncached debrid links", "Keep cached debrid links and other sources", f.hideUncachedDebrid,
-        ) { enabled -> saveSettings(ctx) { filter.hideUncachedDebrid = enabled }; refreshFilterIndicators() })
-        section("Sources", sourceCard)
+        ) { enabled ->
+            updateFilter { hideUncachedDebrid = enabled }
+            onControlChanged()
+        })
+        addSection(ctx, colors, body, "Sources", sourceCard)
 
         val moreCard = settingsCard(ctx, colors)
         addCardRow(ctx, colors, moreCard, valueRow(
             ctx, colors, "Minimum file size", "Smaller files are hidden", limit(f.minSizeMb, "MB"),
         ) {
             boundedNumber(ctx, "Minimum file size (MB; 0 = off)", f.minSizeMb, 0, 1_000_000,
-                "Enter a whole number from 0 to 1,000,000 MB.", onCancel = again) { value ->
-                saveSettings(ctx) { filter.minSizeMb = value }; again()
+                "Enter a whole number from 0 to 1,000,000 MB.", onCancel = onCancelNavigation) { value ->
+                updateFilter { minSizeMb = value }
+                onAfterDialogEdit()
             }
         })
         addCardRow(ctx, colors, moreCard, valueRow(
             ctx, colors, "Maximum file size", "Larger files are hidden", limit(f.maxSizeGb, "GB"),
         ) {
             boundedNumber(ctx, "Maximum file size (GB; 0 = off)", f.maxSizeGb, 0, 1_000_000,
-                "Enter a whole number from 0 to 1,000,000 GB.", onCancel = again) { value ->
-                saveSettings(ctx) { filter.maxSizeGb = value }; again()
+                "Enter a whole number from 0 to 1,000,000 GB.", onCancel = onCancelNavigation) { value ->
+                updateFilter { maxSizeGb = value }
+                onAfterDialogEdit()
             }
         })
         addCardRow(ctx, colors, moreCard, valueRow(
             ctx, colors, "Minimum seeders", "Streams without seeder data are kept", limit(f.minSeeders, ""),
         ) {
             boundedNumber(ctx, "Minimum seeders (0 = off)", f.minSeeders, 0, 10_000_000,
-                "Enter a whole number from 0 to 10,000,000.", onCancel = again) { value ->
-                saveSettings(ctx) { filter.minSeeders = value }; again()
+                "Enter a whole number from 0 to 10,000,000.", onCancel = onCancelNavigation) { value ->
+                updateFilter { minSeeders = value }
+                onAfterDialogEdit()
             }
         })
         addCardRow(ctx, colors, moreCard, keywordEditor(
@@ -238,22 +486,30 @@ internal object FiltersSettingsScreen {
             f.excludeKeywords,
             suggestions = listOf("TS", "Hardsub", "3D", "Dub"),
             editDescription = "Comma separated and case-insensitive. Wrap regex in slashes, such as /x26[45]/.",
-            onEdit = { values -> saveSettings(ctx) { filter.excludeKeywords = values }; again() },
+            onCancel = onCancelNavigation,
+            onEdit = { values ->
+                updateFilter { excludeKeywords = values }
+                onAfterDialogEdit()
+            },
             onSuggestion = { value ->
-                saveSettings(ctx) {
-                    val current = filter.excludeKeywords.toMutableList()
+                updateFilter {
+                    val current = excludeKeywords.toMutableList()
                     val existing = current.firstOrNull { it.equals(value, ignoreCase = true) }
                     if (existing != null) current.remove(existing) else current.add(value)
-                    filter.excludeKeywords = current
+                    excludeKeywords = current
                 }
-                again()
+                onAfterDialogEdit()
             },
         ))
         addCardRow(ctx, colors, moreCard, keywordEditor(
             ctx, colors, "Require keywords (any)", "A stream must match at least one term",
             f.requireKeywords,
             editDescription = "Comma separated. Wrap regex in slashes, such as /x26[45]/. Leave empty to disable.",
-            onEdit = { values -> saveSettings(ctx) { filter.requireKeywords = values }; again() },
+            onCancel = onCancelNavigation,
+            onEdit = { values ->
+                updateFilter { requireKeywords = values }
+                onAfterDialogEdit()
+            },
             onSuggestion = {},
         ))
         addCardRow(ctx, colors, moreCard, valueRow(
@@ -263,32 +519,113 @@ internal object FiltersSettingsScreen {
             stringListPicker(
                 ctx, "Required languages",
                 "A stream must match one selected language. Add a custom regional tag when needed.",
-                SettingsChoiceLists.languages, f.requireLanguages, onCancel = again,
-            ) { values -> saveSettings(ctx) { filter.requireLanguages = values }; again() }
+                SettingsChoiceLists.languages, f.requireLanguages, onCancel = onCancelNavigation,
+            ) { values ->
+                updateFilter { requireLanguages = values }
+                onAfterDialogEdit()
+            }
         })
         addCardRow(ctx, colors, moreCard, switchRow(
             ctx, colors, "Strict language", "Hide streams whose audio language is unknown", f.strictLanguage,
-        ) { enabled -> saveSettings(ctx) { filter.strictLanguage = enabled }; refreshFilterIndicators() })
-        section("Keywords & languages", moreCard)
+        ) { enabled ->
+            updateFilter { strictLanguage = enabled }
+            onControlChanged()
+        })
+        addSection(ctx, colors, body, "Keywords & languages", moreCard)
 
         val limitsCard = settingsCard(ctx, colors)
         addCardRow(ctx, colors, limitsCard, valueRow(
-            ctx, colors, "Maximum results per addon", "0 means no per-addon limit", limit(f.maxPerAddon, ""),
+            ctx, colors, maxPerAddonTitle, "0 means no per-addon limit", limit(f.maxPerAddon, ""),
         ) {
-            boundedNumber(ctx, "Maximum results per addon (0 = off)", f.maxPerAddon, 0, 50_000,
-                "Enter a whole number from 0 to 50,000.", onCancel = again) { value ->
-                saveSettings(ctx) { filter.maxPerAddon = value }; again()
+            boundedNumber(ctx, "$maxPerAddonTitle (0 = off)", f.maxPerAddon, 0, 50_000,
+                "Enter a whole number from 0 to 50,000.", onCancel = onCancelNavigation) { value ->
+                updateFilter { maxPerAddon = value }
+                onAfterDialogEdit()
             }
         })
-        addCardRow(ctx, colors, limitsCard, valueRow(
-            ctx, colors, "Maximum results total", "Applied after filtering and sorting", limit(f.maxTotal, ""),
-        ) {
-            boundedNumber(ctx, "Maximum results total (0 = off)", f.maxTotal, 0, 50_000,
-                "Enter a whole number from 0 to 50,000.", onCancel = again) { value ->
-                saveSettings(ctx) { filter.maxTotal = value }; again()
-            }
-        })
-        section("Result limits", limitsCard)
+        if (includeMaxTotal) {
+            addCardRow(ctx, colors, limitsCard, valueRow(
+                ctx, colors, "Maximum results total", "Applied after filtering and sorting", limit(f.maxTotal, ""),
+            ) {
+                boundedNumber(ctx, "Maximum results total (0 = off)", f.maxTotal, 0, 50_000,
+                    "Enter a whole number from 0 to 50,000.", onCancel = onCancelNavigation) { value ->
+                    updateFilter { maxTotal = value }
+                    onAfterDialogEdit()
+                }
+            })
+        }
+        addSection(ctx, colors, body, if (includeMaxTotal) "Result limits" else "Result limit", limitsCard)
+
+        return FilterControlsHandles(
+            hevcSegment = hevcSegment,
+            hdrSegment = hdrSegment,
+            hevcBlock = hevcBlock,
+            hdrBlock = hdrBlock,
+            resolutionGrid = resolutionGrid,
+            resolutionBlock = resolutionBlock,
+        )
+    }
+
+    private fun refreshSharedIndicators(
+        ctx: Context,
+        colors: Palette,
+        controls: FilterControlsHandles,
+        f: FilterSettings,
+        modeOptions: List<String>,
+        allResolutions: List<Int>,
+        resolutionLabels: List<String>,
+    ) {
+        updateControlValue(controls.hevcBlock, "HEVC / x265", modeOptions[f.hevcMode.coerceIn(0, 2)])
+        updateSegmentedControl(ctx, colors, controls.hevcSegment, modeOptions, f.hevcMode.coerceIn(0, 2))
+        updateControlValue(controls.hdrBlock, "HDR / Dolby Vision", modeOptions[f.hdrMode.coerceIn(0, 2)])
+        updateSegmentedControl(ctx, colors, controls.hdrSegment, modeOptions, f.hdrMode.coerceIn(0, 2))
+        val selectedResolutions = if (f.allowedResolutions.isEmpty()) allResolutions.toSet()
+        else f.allowedResolutions.toSet()
+        updateControlValue(
+            controls.resolutionBlock,
+            "Allowed resolutions",
+            if (selectedResolutions.size == allResolutions.size) "Any" else "${selectedResolutions.size} selected",
+        )
+        updateChoiceChipGrid(
+            ctx, colors, controls.resolutionGrid, resolutionLabels,
+            RES_OPTIONS.indices.filterTo(mutableSetOf()) { RES_OPTIONS[it].first in selectedResolutions },
+        )
+    }
+
+    private fun bindImpactViews(
+        impact: FilterImpactEstimate?,
+        summaryView: TextView,
+        detailView: TextView,
+        emptyMessage: String,
+    ) {
+        summaryView.text = when {
+            impact == null -> "Run a stream lookup to preview how these filters affect links."
+            impact.totalCandidates == 0 -> emptyMessage
+            else -> "About ${impact.hidden} of ${impact.totalCandidates} links hidden" +
+                if (impact.sampled) " (sampled)" else ""
+        }
+        detailView.text = impact?.reasons.orEmpty().entries
+            .sortedByDescending { it.value }
+            .take(3)
+            .joinToString(" · ") { "${it.key}: ${it.value}" }
+            .ifBlank { "Updates as you change filters" }
+    }
+
+    private fun addSection(ctx: Context, colors: Palette, body: LinearLayout, label: String, card: LinearLayout) {
+        body.addView(sectionLabel(ctx, colors, label))
+        body.addView(card, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply { bottomMargin = dp(ctx, 8) })
+    }
+
+    private fun findSwitchView(view: View): Switch? {
+        if (view is Switch) return view
+        if (view !is ViewGroup) return null
+        for (index in 0 until view.childCount) {
+            findSwitchView(view.getChildAt(index))?.let { return it }
+        }
+        return null
     }
 
     private fun applyPreset(ctx: Context, index: Int) {
@@ -330,9 +667,10 @@ internal object FiltersSettingsScreen {
         values: List<String>,
         suggestions: List<String> = emptyList(),
         editDescription: String,
+        onCancel: () -> Unit,
         onEdit: (MutableList<String>) -> Unit,
         onSuggestion: (String) -> Unit,
-    ): android.view.View {
+    ): View {
         val controls = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         if (suggestions.isNotEmpty()) {
             controls.addView(choiceChipGrid(
@@ -349,7 +687,7 @@ internal object FiltersSettingsScreen {
             ctx, colors, "Edit custom terms", values.joinToString(", ").ifBlank { "No terms" },
             if (values.isEmpty()) "Add" else "${values.size} terms",
         ) {
-            keywordList(ctx, title, editDescription, values.joinToString(", "), onCancel = { filtersPage(ctx) }, onSave = onEdit)
+            keywordList(ctx, title, editDescription, values.joinToString(", "), onCancel = onCancel, onSave = onEdit)
         })
         val invalid = StreamFilter.invalidRegexPatterns(values)
         if (invalid.isNotEmpty()) {

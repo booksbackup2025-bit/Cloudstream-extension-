@@ -317,7 +317,8 @@ class MultiStremio : MainAPI() {
             val addonLimits = settings.addons.withIndex().mapNotNull { (index, addon) ->
                 addon.maxLinks.takeIf { it > 0 }?.let { index to it }
             }.toMap()
-            val emissionTracker = StreamEmissionTracker(settings.filter, addonLimits)
+            val addonFilterRules = settings.addonFilterRules()
+            val emissionTracker = StreamEmissionTracker(settings.filter, addonLimits, addonFilterRules)
             val wantedSubs = settings.subtitleLanguages.map { subtitleKey(it) }.toSet()
             val sentSubs = HashSet<String>()
             var emitted = false
@@ -365,7 +366,7 @@ class MultiStremio : MainAPI() {
                 // merging and deterministic ordering within each emitted batch. The tracker
                 // applies user limits cumulatively across batches.
                 val processed = StreamPipeline.process(
-                    playableNow, settings.filter, settings.sort, applyLimits = false,
+                    playableNow, settings.filter, settings.sort, applyLimits = false, addonFilters = addonFilterRules,
                 )
                 StreamDiagnostics.recordStage(
                     diagnosticRunId, "pipeline",
@@ -458,7 +459,7 @@ class MultiStremio : MainAPI() {
             val playable = parsed.filter { it.isDirect || it.isMagnet }
             val finalPipelineStarted = System.nanoTime()
             val keptAfterFilters = StreamPipeline.process(
-                playable, settings.filter, settings.sort,
+                playable, settings.filter, settings.sort, addonFilters = addonFilterRules,
             ).size
             StreamDiagnostics.recordStage(
                 diagnosticRunId, "pipeline",

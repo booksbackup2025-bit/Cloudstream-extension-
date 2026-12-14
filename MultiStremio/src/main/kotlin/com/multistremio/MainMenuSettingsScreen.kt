@@ -80,10 +80,10 @@ internal object MainMenuSettingsScreen {
             ),
             SettingItem(
                 title = "Filters",
-                summary = "Choose which streams are allowed",
+                summary = "Universal stream rules, per-addon toggles and limits",
                 onClick = { FiltersSettingsScreen.show(ctx) },
                 section = "Streams",
-                searchKeywords = listOf("filters", "resolution", "size", "language", "keywords", "HDR", "CAM"),
+                searchKeywords = listOf("filters", "universal filter", "per-addon", "resolution", "size", "language", "keywords", "HDR", "CAM"),
                 icon = "filter",
             ),
             SettingItem(

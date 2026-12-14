@@ -18,6 +18,7 @@ class SettingsSnapshotTest {
             AddonConfig(
                 id = "a", url = "https://example.invalid/a", name = "A",
                 hiddenCatalogs = mutableListOf("movie/top"),
+                addonFilter = FilterSettings(excludeKeywords = mutableListOf("TS")),
             ),
         ),
         catalogOrder = mutableListOf("a|movie/top"),
@@ -98,6 +99,12 @@ class SettingsSnapshotTest {
 
         original.addons[0].hiddenCatalogs.add("series/top")
         original.addons[0].name = "Renamed"
+        original.addons[0].useUniversalFilter = false
+        original.addons[0].useAddonFilter = true
+        original.addons[0].addonFilter.allowedResolutions.clear()
+        original.addons[0].addonFilter.excludeKeywords.add("CAM")
+        original.addons[0].addonFilter.requireKeywords.add("HDR")
+        original.addons[0].addonFilter.requireLanguages.add("en")
         original.addons.add(AddonConfig(id = "b", url = "https://example.invalid/b"))
         original.catalogOrder.clear()
         original.customCatalogNames["x"] = "y"
@@ -108,6 +115,12 @@ class SettingsSnapshotTest {
 
         assertEquals(1, snapshot.addons.size)
         assertEquals("A", snapshot.addons[0].name)
+        assertTrue(snapshot.addons[0].useUniversalFilter)
+        assertFalse(snapshot.addons[0].useAddonFilter)
+        assertFalse(snapshot.addons[0].addonFilter.allowedResolutions.isEmpty())
+        assertEquals(listOf("TS"), snapshot.addons[0].addonFilter.excludeKeywords)
+        assertTrue(snapshot.addons[0].addonFilter.requireKeywords.isEmpty())
+        assertTrue(snapshot.addons[0].addonFilter.requireLanguages.isEmpty())
         assertEquals(listOf("movie/top"), snapshot.addons[0].hiddenCatalogs)
         assertEquals(listOf("a|movie/top"), snapshot.catalogOrder)
         assertEquals(mapOf("a|movie/top" to "Mine"), snapshot.customCatalogNames)

@@ -503,6 +503,11 @@ object StreamFilter {
     fun validRequiredKeywords(keywords: List<String>): List<String> =
         keywords.filterNot { invalidRegexPatterns(listOf(it)).isNotEmpty() }
 
+    internal class PreparedFilter(val settings: FilterSettings) {
+        val wantedLanguages: Set<String> = settings.requireLanguages.map { Langs.normalize(it) }.toSet()
+        val validRequiredKeywords: List<String> = validRequiredKeywords(settings.requireKeywords)
+    }
+
     fun passes(p: ParsedStream, f: FilterSettings): Boolean =
         passes(
             p,
@@ -521,6 +526,19 @@ object StreamFilter {
         validRequiredKeywords: List<String>,
     ): Boolean = failureReason(p, f, wantedLanguages, validRequiredKeywords) == null
 
+    fun passes(
+        p: ParsedStream,
+        universalFilter: FilterSettings,
+        addonRule: AddonFilterRule,
+    ): Boolean = failureReason(p, universalFilter, addonRule) == null
+
+    internal fun passes(
+        p: ParsedStream,
+        universalPrepared: PreparedFilter,
+        addonRule: AddonFilterRule,
+        addonPrepared: PreparedFilter?,
+    ): Boolean = failureReason(p, universalPrepared, addonRule, addonPrepared) == null
+
     /** First matching exclusion reason, shared by runtime filtering and the diagnostics preview. */
     fun failureReason(p: ParsedStream, f: FilterSettings): String? = failureReason(
         p,
@@ -528,6 +546,44 @@ object StreamFilter {
         f.requireLanguages.map { Langs.normalize(it) }.toSet(),
         validRequiredKeywords(f.requireKeywords),
     )
+
+    fun failureReason(
+        p: ParsedStream,
+        universalFilter: FilterSettings,
+        addonRule: AddonFilterRule,
+    ): String? = failureReason(
+        p,
+        PreparedFilter(universalFilter),
+        addonRule,
+        addonRule.addonFilter?.let(::PreparedFilter),
+    )
+
+    internal fun failureReason(
+        p: ParsedStream,
+        universalPrepared: PreparedFilter,
+        addonRule: AddonFilterRule,
+        addonPrepared: PreparedFilter?,
+    ): String? {
+        if (addonRule.useUniversalFilter) {
+            val universalReason = failureReason(
+                p,
+                universalPrepared.settings,
+                universalPrepared.wantedLanguages,
+                universalPrepared.validRequiredKeywords,
+            )
+            if (universalReason != null) return universalReason
+        }
+        if (addonPrepared != null) {
+            val addonReason = failureReason(
+                p,
+                addonPrepared.settings,
+                addonPrepared.wantedLanguages,
+                addonPrepared.validRequiredKeywords,
+            )
+            if (addonReason != null) return addonReason
+        }
+        return null
+    }
 
     private fun failureReason(
         p: ParsedStream,
@@ -865,11 +921,14 @@ object StreamPipeline {
         return ParsedStream(first.addonIndex, first.addonName, mergedRaw, text, info)
     }
 
+    private val DEFAULT_ADDON_RULE = AddonFilterRule()
+
     fun process(
         items: List<ParsedStream>,
         filter: FilterSettings,
         sort: SortSettings,
         applyLimits: Boolean = true,
+        addonFilters: Map<Int, AddonFilterRule> = emptyMap(),
     ): List<ParsedStream> {
         // Merge duplicate records before filtering so a richer copy from another addon can fill
         // missing resolution, language, filename, headers or subtitle information.
@@ -890,21 +949,30 @@ object StreamPipeline {
             }
         }
 
-        val wantedLanguages = filter.requireLanguages.map { Langs.normalize(it) }.toSet()
-        val validRequiredKeywords = StreamFilter.validRequiredKeywords(filter.requireKeywords)
-        val filtered = unique.filter {
-            StreamFilter.passes(it, filter, wantedLanguages, validRequiredKeywords)
+        val universalPrepared = StreamFilter.PreparedFilter(filter)
+        val preparedAddonFilters = HashMap<Int, StreamFilter.PreparedFilter>(addonFilters.size)
+        addonFilters.forEach { (addonIndex, rule) ->
+            rule.addonFilter?.let { preparedAddonFilters[addonIndex] = StreamFilter.PreparedFilter(it) }
+        }
+        val filtered = unique.filter { stream ->
+            val rule = addonFilters[stream.addonIndex] ?: DEFAULT_ADDON_RULE
+            StreamFilter.passes(stream, universalPrepared, rule, preparedAddonFilters[stream.addonIndex])
         }
         val sorted = filtered.sortedWith(StreamSorter.comparator(sort))
-        if (!applyLimits || (filter.maxPerAddon <= 0 && filter.maxTotal <= 0)) return sorted
+        val hasAddonPerAddonLimit = addonFilters.values.any { (it.addonFilter?.maxPerAddon ?: 0) > 0 }
+        if (!applyLimits || (filter.maxPerAddon <= 0 && filter.maxTotal <= 0 && !hasAddonPerAddonLimit)) return sorted
 
         // Apply both limits in one pass and stop as soon as the total cap is reached.
         val perAddon = HashMap<Int, Int>()
         val result = ArrayList<ParsedStream>(minOf(sorted.size, filter.maxTotal.takeIf { it > 0 } ?: sorted.size))
         for (stream in sorted) {
-            if (filter.maxPerAddon > 0) {
+            val rule = addonFilters[stream.addonIndex] ?: DEFAULT_ADDON_RULE
+            val universalPerAddon = if (rule.useUniversalFilter) filter.maxPerAddon.takeIf { it > 0 } else null
+            val customPerAddon = rule.addonFilter?.maxPerAddon?.takeIf { it > 0 }
+            val addonCap = listOfNotNull(universalPerAddon, customPerAddon).minOrNull() ?: 0
+            if (addonCap > 0) {
                 val count = (perAddon[stream.addonIndex] ?: 0) + 1
-                if (count > filter.maxPerAddon) continue
+                if (count > addonCap) continue
                 perAddon[stream.addonIndex] = count
             }
             result += stream
@@ -921,6 +989,7 @@ object StreamPipeline {
 internal class StreamEmissionTracker(
     private val filter: FilterSettings,
     private val perAddonLimits: Map<Int, Int> = emptyMap(),
+    private val addonFilters: Map<Int, AddonFilterRule> = emptyMap(),
 ) {
     private val emittedKeys = HashSet<String>()
     private val emittedPerAddon = HashMap<Int, Int>()
@@ -938,9 +1007,11 @@ internal class StreamEmissionTracker(
             if (!emittedKeys.add(key)) continue
             if (filter.maxTotal > 0 && emittedCount >= filter.maxTotal) continue
 
+            val rule = addonFilters[stream.addonIndex] ?: AddonFilterRule()
             val addonCount = emittedPerAddon[stream.addonIndex] ?: 0
             val addonLimit = listOfNotNull(
-                filter.maxPerAddon.takeIf { it > 0 },
+                if (rule.useUniversalFilter) filter.maxPerAddon.takeIf { it > 0 } else null,
+                rule.addonFilter?.maxPerAddon?.takeIf { it > 0 },
                 perAddonLimits[stream.addonIndex]?.takeIf { it > 0 },
             ).minOrNull() ?: 0
             if (addonLimit > 0 && addonCount >= addonLimit) continue

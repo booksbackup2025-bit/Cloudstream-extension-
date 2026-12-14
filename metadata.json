@@ -1,0 +1,5 @@
+{
+  "name": "MultiStremio",
+  "description": "Combine any number of Stremio addons: merged catalogs, separate search rows, metadata, subtitles, and streams with filtering, sorting, diagnostics, and a visual stream-label designer.",
+  "requestFramePermissions": []
+}

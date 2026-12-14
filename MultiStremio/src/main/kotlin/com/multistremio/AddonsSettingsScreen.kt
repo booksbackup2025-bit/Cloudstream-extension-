@@ -144,6 +144,8 @@ internal object AddonsSettingsScreen {
         append("● ").append(addonHealthLabel(addon))
         AddonHealthStore.get(addon.id)?.let { append(" · ${it.elapsedMs} ms") }
         append(" · ").append(addonCapabilities(addon))
+        if (!addon.useUniversalFilter) append(" · universal filter off")
+        if (addon.useAddonFilter) append(" · custom filter")
     }
 
     private fun addonHealthColor(ctx: Context, addon: AddonConfig): Int = when (addonHealthLabel(addon)) {
@@ -518,6 +520,16 @@ internal object AddonsSettingsScreen {
                 }
             })
         }
+        addCardRow(ctx, colors, card, sectionLabel(ctx, colors, "Stream filtering"))
+        addCardRow(ctx, colors, card, switchRow(
+            ctx,
+            colors,
+            "Use universal filter",
+            "Apply the global Filters tab rules to this addon (on by default)",
+            addon.useUniversalFilter,
+        ) { enabled ->
+            addon.useUniversalFilter = enabled
+        })
         root.addView(card)
         addFooter(ctx, root, "Add addon", {
             var added = false
@@ -638,6 +650,25 @@ internal object AddonsSettingsScreen {
                     }
                 },
                 searchKeywords = listOf("maximum", "links", "limit", "results", "per-addon"),
+            ),
+            SettingItem(
+                "Use universal filter",
+                "Apply the global Filters tab rules to this addon (on by default)",
+                SettingItemType.Switch,
+                onToggle = { enabled ->
+                    saveSettings(ctx) { addons.firstOrNull { it.id == a.id }?.useUniversalFilter = enabled }
+                    addonMenu(ctx, a)
+                },
+                checked = a.useUniversalFilter,
+                searchKeywords = listOf("filter", "universal", "global", "streams"),
+            ),
+            SettingItem(
+                "Addon filters",
+                "Customize stream filters and universal filter toggle for this addon",
+                SettingItemType.Value,
+                valueLabel = FiltersSettingsScreen.addonFilterStatusLabel(a),
+                onClick = { FiltersSettingsScreen.showAddon(ctx, a) { addonMenu(ctx, a) } },
+                searchKeywords = listOf("filter", "addon filter", "custom", "resolution", "keywords", "streams"),
             ),
             SettingItem(
                 "Home catalogs to show",

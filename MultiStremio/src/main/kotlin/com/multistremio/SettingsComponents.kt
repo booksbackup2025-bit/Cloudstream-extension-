@@ -249,6 +249,80 @@ internal fun valueRow(
     addView(text(ctx, "›", 22f, colors.secondary).apply { gravity = Gravity.CENTER })
 }
 
+/** A row with a tappable label/value area on the left and an independent switch on the right. */
+internal fun switchActionRow(
+    ctx: Context,
+    colors: Palette,
+    title: String,
+    summary: String?,
+    value: String,
+    checked: Boolean,
+    switchDescription: String = title,
+    actionDescription: String = title,
+    onAction: () -> Unit,
+    onToggle: (Boolean, (newSummary: String, newValue: String) -> Unit) -> Unit,
+): View {
+    val summaryView = if (!summary.isNullOrBlank()) {
+        text(ctx, summary, 11.5f, colors.secondary).apply { setPadding(0, dp(ctx, 2), 0, 0) }
+    } else null
+    val valueView = text(ctx, value, 12.5f, colors.accent, true).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(ctx, 8), 0, dp(ctx, 4), 0)
+    }
+    val actionArea = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(ctx, 56)
+        setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 8), dp(ctx, 8))
+        background = focusAwareBackground(ctx, colors, plainRipple(ctx, colors))
+        isClickable = true
+        isFocusable = true
+        contentDescription = "$actionDescription, $value"
+        setOnClickListener { onAction() }
+        val labels = vertical(ctx).apply {
+            addView(text(ctx, title, 14f, colors.primary, true))
+            summaryView?.let { addView(it) }
+        }
+        addView(labels, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(valueView, LinearLayout.LayoutParams(WRAP, WRAP))
+        addView(text(ctx, "›", 20f, colors.secondary).apply { gravity = Gravity.CENTER })
+    }
+    fun applySwitchTint(toggle: Switch, isOn: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            toggle.thumbTintList = ColorStateList.valueOf(if (isOn) colors.accent else colors.secondary)
+            toggle.trackTintList = ColorStateList.valueOf(withAlpha(if (isOn) colors.accent else colors.secondary, 90))
+        }
+    }
+    val toggle = Switch(ctx).apply {
+        isChecked = checked
+        isFocusable = true
+        setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8))
+        contentDescription = "$switchDescription, ${if (checked) "on" else "off"}"
+        applySwitchTint(this, checked)
+        setOnCheckedChangeListener { _, enabled ->
+            applySwitchTint(this, enabled)
+            contentDescription = "$switchDescription, ${if (enabled) "on" else "off"}"
+            onToggle(enabled) { newSummary, newValue ->
+                summaryView?.text = newSummary
+                valueView.text = newValue
+                actionArea.contentDescription = "$actionDescription, $newValue"
+            }
+        }
+    }
+    return LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(actionArea, LinearLayout.LayoutParams(0, WRAP, 1f))
+        addView(View(ctx).apply {
+            setBackgroundColor(colors.outline)
+        }, LinearLayout.LayoutParams(dp(ctx, 1), dp(ctx, 28)).apply {
+            marginStart = dp(ctx, 2)
+            marginEnd = dp(ctx, 2)
+        })
+        addView(toggle, LinearLayout.LayoutParams(WRAP, WRAP))
+    }
+}
+
 /**
  * A title with a live value on the right and [content] (usually a [segmentedControl]) below it.
  * Use it for a choice with a handful of options so no popup is needed.
