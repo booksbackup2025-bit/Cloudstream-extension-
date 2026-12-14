@@ -114,6 +114,52 @@ class StreamPipelineBenchmarkTest {
         assertTrue(samples.isNotEmpty())
     }
 
+    @Test
+    fun reportsBulkRegexQualityFilteringBenchmark() {
+        val parsed = (0 until 1_200).map { index ->
+            val quality = if (index % 4 == 0) "2160p.WEB-DL.HEVC" else "1080p.BluRay.x264"
+            val tag = if (index % 5 == 0) "HardSub" else "Clean"
+            StreamParser.parsed(
+                index % 3,
+                "Addon ${index % 3}",
+                RawStream(
+                    name = "RegexBench.$index.$quality.$tag.Atmos",
+                    url = "https://cdn.example.test/re2j/$index.mkv",
+                    behaviorHints = BehaviorHints(videoSize = 3L * GB),
+                ),
+            )
+        }
+        val filter = FilterSettings(
+            allowedResolutions = mutableListOf(2160, 1080),
+            excludeKeywords = mutableListOf("/\\bhard\\.?sub\\b/", "/\\bhdts\\b/", "/\\bcamrip\\b/", "sample"),
+            requireKeywords = mutableListOf("/\\b(web[.\\-_ ]?dl|bluray)\\b/", "/x26[45]|hevc/"),
+        )
+        val sort = SortSettings(
+            preferKeywords = mutableListOf("/2160p/", "/atmos/", "/\\bhevc\\b/"),
+        )
+        val prepared = StreamFilter.PreparedFilter(filter)
+
+        repeat(3) {
+            StreamPipeline.process(parsed, filter, sort, preparedUniversal = prepared)
+        }
+        val timings = (0 until 15).map {
+            val start = System.nanoTime()
+            val out = StreamPipeline.process(parsed, filter, sort, preparedUniversal = prepared)
+            assertEquals(960, out.size)
+            (System.nanoTime() - start) / 1_000_000.0
+        }
+        println(
+            String.format(
+                Locale.US,
+                "MULTISTREMIO_RE2J_BENCHMARK input=%d median_ms=%.3f p95_ms=%.3f",
+                parsed.size,
+                median(timings),
+                percentile95(timings),
+            ),
+        )
+        assertTrue(timings.isNotEmpty())
+    }
+
     private fun median(values: List<Double>): Double =
         values.sorted()[values.size / 2]
 

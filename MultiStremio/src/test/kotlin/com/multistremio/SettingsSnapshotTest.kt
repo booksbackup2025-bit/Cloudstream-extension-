@@ -28,6 +28,13 @@ class SettingsSnapshotTest {
         profiles = mutableMapOf(
             "Home" to ProfileSnapshot(
                 filter = FilterSettings(excludeKeywords = mutableListOf("CAM")),
+                addonFilters = mutableMapOf(
+                    "a" to AddonProfileFilterSnapshot(
+                        useUniversalFilter = false,
+                        useAddonFilter = true,
+                        addonFilter = FilterSettings(excludeKeywords = mutableListOf("TS")),
+                    ),
+                ),
                 subtitleLanguages = mutableListOf("en"),
             ),
         ),
@@ -89,6 +96,10 @@ class SettingsSnapshotTest {
             "StreamFormatSettings fields were not visited",
             visited.any { it.startsWith("StreamFormatSettings.") },
         )
+        assertTrue(
+            "AddonProfileFilterSnapshot fields were not visited",
+            visited.any { it.startsWith("AddonProfileFilterSnapshot.") },
+        )
         assertTrue("ExternalRowConfig fields were not visited", visited.any { it.startsWith("ExternalRowConfig.") })
     }
 
@@ -112,6 +123,8 @@ class SettingsSnapshotTest {
         original.sort.preferCodecs.add("HEVC")
         original.streamFormat.fields.clear()
         original.subtitleLanguages.add("bn")
+        original.profiles["Home"]!!.addonFilters["a"]!!.useUniversalFilter = true
+        original.profiles["Home"]!!.addonFilters["a"]!!.addonFilter.excludeKeywords.add("DUB")
 
         assertEquals(1, snapshot.addons.size)
         assertEquals("A", snapshot.addons[0].name)
@@ -130,6 +143,8 @@ class SettingsSnapshotTest {
         assertFalse(snapshot.streamFormat.fields.isEmpty())
         assertEquals(listOf("en"), snapshot.subtitleLanguages)
         assertEquals(listOf("CAM"), snapshot.profiles["Home"]!!.filter.excludeKeywords)
+        assertFalse(snapshot.profiles["Home"]!!.addonFilters["a"]!!.useUniversalFilter)
+        assertEquals(listOf("TS"), snapshot.profiles["Home"]!!.addonFilters["a"]!!.addonFilter.excludeKeywords)
     }
 
     @Test

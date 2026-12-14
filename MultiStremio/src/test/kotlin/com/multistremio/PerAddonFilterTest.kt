@@ -248,6 +248,214 @@ class PerAddonFilterTest {
         }
     }
 
+    @Test
+    fun duplicateStreamFromRejectedPriorityAddonStillSurvivesUnderUnfilteredAddonWithMergedMetadata() {
+        val universal = FilterSettings(allowedResolutions = mutableListOf(2160), maxPerAddon = 0)
+        val settings = Settings(
+            addons = mutableListOf(
+                AddonConfig(id = "strict", url = "https://strict.example", name = "StrictAddon", useUniversalFilter = true),
+                AddonConfig(id = "relaxed", url = "https://relaxed.example", name = "RelaxedAddon", useUniversalFilter = false),
+            ),
+            filter = universal,
+        )
+        val fromStrict = StreamParser.parsed(
+            addonIndex = 0,
+            addonName = "StrictAddon",
+            raw = RawStream(
+                name = "Movie.720p",
+                url = "https://cdn.example/shared.mkv",
+                subtitles = listOf(RawSubtitle(url = "https://subs.example/en.vtt", lang = "en")),
+            ),
+            addonId = "strict",
+        )
+        val fromRelaxed = StreamParser.parsed(
+            addonIndex = 1,
+            addonName = "RelaxedAddon",
+            raw = RawStream(name = "Movie.720p", url = "https://cdn.example/shared.mkv"),
+            addonId = "relaxed",
+        )
+
+        val kept = StreamPipeline.process(
+            listOf(fromStrict, fromRelaxed),
+            settings.filter,
+            settings.sort,
+            addonFilters = settings.addonFilterRules(),
+            perAddonLimits = settings.addonLimits(),
+        )
+        assertEquals(1, kept.size)
+        assertEquals("relaxed", kept.single().addonId)
+        assertEquals("RelaxedAddon", kept.single().addonName)
+        assertEquals(1, kept.single().raw.subtitles?.size)
+    }
+
+    @Test
+    fun duplicateFallbackUsesAlternatePassingAddonWhenHigherPriorityAddonHitsPerAddonLimit() {
+        val settings = Settings(
+            addons = mutableListOf(
+                AddonConfig(id = "first", url = "https://first.example", name = "First", maxLinks = 1),
+                AddonConfig(id = "second", url = "https://second.example", name = "Second"),
+            ),
+        )
+        val firstOnly = StreamParser.parsed(
+            0, "First",
+            RawStream(name = "Movie.2160p", url = "https://cdn.example/exclusive-4k.mkv"),
+            addonId = "first",
+        )
+        val sharedFirst = StreamParser.parsed(
+            0, "First",
+            RawStream(name = "Movie.1080p", url = "https://cdn.example/shared.mkv"),
+            addonId = "first",
+        )
+        val sharedSecond = StreamParser.parsed(
+            1, "Second",
+            RawStream(name = "Movie.1080p", url = "https://cdn.example/shared.mkv"),
+            addonId = "second",
+        )
+
+        val kept = StreamPipeline.process(
+            listOf(firstOnly, sharedFirst, sharedSecond),
+            settings.filter,
+            settings.sort,
+            addonFilters = settings.addonFilterRules(),
+            perAddonLimits = settings.addonLimits(),
+        )
+        assertEquals(2, kept.size)
+        assertEquals(listOf("first", "second"), kept.map { it.addonId })
+    }
+
+    @Test
+    fun strictSizeAndStrictSeedersRejectUnknownMetadataOnlyWhenEnabled() {
+        val unknownStream = StreamParser.parsed(
+            0, "A",
+            RawStream(name = "Movie.1080p.WEB-DL", url = "https://cdn.example/unknown.mkv"),
+            addonId = "a",
+        )
+        val knownStream = StreamParser.parsed(
+            0, "A",
+            RawStream(
+                name = "Movie.1080p.BluRay 💾 2.5 GB 👤 25",
+                infoHash = "0123456789abcdef0123456789abcdef01234567",
+            ),
+            addonId = "a",
+        )
+
+        val permissive = FilterSettings(minSizeMb = 500, minSeeders = 10, strictSize = false, strictSeeders = false)
+        assertEquals(2, StreamPipeline.process(listOf(unknownStream, knownStream), permissive, SortSettings()).size)
+
+        val strictBoth = permissive.copy(strictSize = true, strictSeeders = true)
+        val filtered = StreamPipeline.process(listOf(unknownStream, knownStream), strictBoth, SortSettings())
+        assertEquals(listOf(knownStream.raw.infoHash), filtered.map { it.raw.infoHash })
+    }
+
+    @Test
+    fun diagnosticsMatchByStableAddonIdAfterReorderAndReportLimitReasons() {
+        val candidates = listOf(
+            StreamParser.parsed(0, "Alpha", RawStream(name = "Movie.1080p.1", url = "https://cdn.example/1.mkv"), addonId = "alpha"),
+            StreamParser.parsed(0, "Alpha", RawStream(name = "Movie.1080p.2", url = "https://cdn.example/2.mkv"), addonId = "alpha"),
+            StreamParser.parsed(1, "Beta", RawStream(name = "Movie.1080p.3", url = "https://cdn.example/3.mkv"), addonId = "beta"),
+        )
+        val run = StreamDiagnostics.begin()
+        StreamDiagnostics.finish(run, 3, 0, 3, 2, 2, filterCandidates = candidates)
+
+        // Simulate user reordering Beta to index 0 and Alpha to index 1, capping Alpha to 1.
+        val reorderedAlphaImpact = StreamDiagnostics.filterImpactForAddon(
+            addonId = "alpha",
+            addonIndex = 1,
+            universalFilter = FilterSettings(),
+            rule = AddonFilterRule(useUniversalFilter = true, addonFilter = null),
+            addonMenuLimit = 1,
+        )
+        assertNotNull(reorderedAlphaImpact)
+        assertEquals(2, reorderedAlphaImpact!!.totalCandidates)
+        assertEquals(1, reorderedAlphaImpact.hidden)
+        assertEquals(1, reorderedAlphaImpact.reasons["Addon limit"])
+
+        val globalImpact = StreamDiagnostics.filterImpact(
+            universalFilter = FilterSettings(maxTotal = 1),
+            addonRules = emptyMap(),
+            addonRulesById = mapOf("alpha" to AddonFilterRule(), "beta" to AddonFilterRule()),
+            perAddonLimitsById = mapOf("alpha" to 1),
+        )
+        assertNotNull(globalImpact)
+        assertEquals(2, globalImpact!!.hidden)
+        assertEquals(1, globalImpact.reasons["Addon limit"])
+        assertEquals(1, globalImpact.reasons["Total limit"])
+    }
+
+    @Test
+    fun copyUniversalFilterSwitchesAddonToStandaloneRulesAndProfilesSavePerAddonOverrides() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val previous = Config.snapshot()
+        val addon = AddonConfig(id = "copy-test", url = "https://copy.example", name = "CopyAddon")
+        try {
+            Config.replace(
+                Settings(
+                    addons = mutableListOf(addon),
+                    filter = FilterSettings(allowedResolutions = mutableListOf(2160), minSeeders = 20),
+                ).sanitized(),
+            )
+            FiltersSettingsScreen.showAddon(ctx, addon)
+            val addonRoot = SettingsDialogHost.currentScreenRoot()!!
+            val copyRow = findByDescriptionContains(addonRoot, "Copy universal filter")
+            assertNotNull("Copy universal filter row should exist", copyRow)
+            copyRow!!.performClick()
+
+            val afterCopy = Config.snapshot().addons.single()
+            assertFalse("Copy universal filter should turn off universal filter so relaxed rules apply", afterCopy.useUniversalFilter)
+            assertTrue("Copy universal filter should enable addon-specific filter", afterCopy.useAddonFilter)
+            assertEquals(listOf(2160), afterCopy.addonFilter.allowedResolutions)
+            assertEquals(20, afterCopy.addonFilter.minSeeders)
+
+            // Verify profiles capture and restore per-addon overrides cleanly.
+            val homeProfile = Config.snapshot().profileSnapshot()
+            Config.update {
+                profiles["Home"] = homeProfile
+                activeProfile = "Home"
+                val mobile = ProfileSnapshot(
+                    filter = FilterSettings(allowedResolutions = mutableListOf(720), maxSizeGb = 4),
+                    addonFilters = addons.associate {
+                        it.id to AddonProfileFilterSnapshot(useUniversalFilter = true, useAddonFilter = false)
+                    }.toMutableMap(),
+                )
+                profiles["Mobile"] = mobile
+                applyProfile(mobile)
+                activeProfile = "Mobile"
+            }
+            val inMobile = Config.snapshot().addons.single()
+            assertTrue(inMobile.useUniversalFilter)
+            assertFalse(inMobile.useAddonFilter)
+
+            Config.update {
+                applyProfile(profiles.getValue("Home"))
+                activeProfile = "Home"
+            }
+            val restoredHome = Config.snapshot().addons.single()
+            assertFalse(restoredHome.useUniversalFilter)
+            assertTrue(restoredHome.useAddonFilter)
+            assertEquals(20, restoredHome.addonFilter.minSeeders)
+        } finally {
+            SettingsDialogHost.dismiss()
+            Config.replace(previous)
+        }
+    }
+
+    private fun findByDescriptionContains(view: View, snippet: String): View? {
+        if (view.contentDescription?.toString()?.contains(snippet) == true) return view
+        if (view is ViewGroup) {
+            for (index in 0 until view.childCount) {
+                findByDescriptionContains(view.getChildAt(index), snippet)?.let { return it }
+            }
+        }
+        if (view is android.widget.TextView && view.text?.toString() == snippet) {
+            var parent = view.parent as? View
+            while (parent != null) {
+                if (parent.isClickable) return parent
+                parent = parent.parent as? View
+            }
+        }
+        return null
+    }
+
     private fun findByDescription(view: View, description: String): View? {
         if (view.contentDescription == description) return view
         if (view !is ViewGroup) return null

@@ -85,7 +85,9 @@ data class FilterSettings(
     var hdrMode: Int = MODE_ANY,
     var minSizeMb: Int = 0,
     var maxSizeGb: Int = 0,
+    var strictSize: Boolean = false,
     var minSeeders: Int = 0,
+    var strictSeeders: Boolean = false,
     var excludeKeywords: MutableList<String> = mutableListOf(),
     var requireKeywords: MutableList<String> = mutableListOf(),
     var requireLanguages: MutableList<String> = mutableListOf(),
@@ -402,9 +404,16 @@ data class StreamFormatSettings(
     var designPreset: String = "AUTO",
 )
 
-/** A profile contains only personal playback preferences; addon sources and homepage rows stay shared. */
+data class AddonProfileFilterSnapshot(
+    var useUniversalFilter: Boolean = true,
+    var useAddonFilter: Boolean = false,
+    var addonFilter: FilterSettings = FilterSettings(),
+)
+
+/** A profile contains personal playback preferences and per-addon filter overrides; addon sources stay shared. */
 data class ProfileSnapshot(
     var filter: FilterSettings = FilterSettings(),
+    var addonFilters: MutableMap<String, AddonProfileFilterSnapshot> = mutableMapOf(),
     var sort: SortSettings = SortSettings(),
     var detailedLabels: Boolean = true,
     var streamFormat: StreamFormatSettings = StreamFormatSettings(),
@@ -414,6 +423,13 @@ data class ProfileSnapshot(
 
 fun Settings.profileSnapshot(): ProfileSnapshot = ProfileSnapshot(
     filter = filter.deepCopy(),
+    addonFilters = addons.associate { addon ->
+        addon.id to AddonProfileFilterSnapshot(
+            useUniversalFilter = addon.useUniversalFilter,
+            useAddonFilter = addon.useAddonFilter,
+            addonFilter = addon.addonFilter.deepCopy(),
+        )
+    }.toMutableMap(),
     sort = sort.copy(
         preferKeywords = sort.preferKeywords.toMutableList(),
         preferLanguages = sort.preferLanguages.toMutableList(),
@@ -429,6 +445,13 @@ fun Settings.profileSnapshot(): ProfileSnapshot = ProfileSnapshot(
 
 fun Settings.applyProfile(profile: ProfileSnapshot) {
     filter = profile.filter.deepCopy()
+    addons.forEach { addon ->
+        profile.addonFilters[addon.id]?.let { saved ->
+            addon.useUniversalFilter = saved.useUniversalFilter
+            addon.useAddonFilter = saved.useAddonFilter
+            addon.addonFilter = saved.addonFilter.deepCopy()
+        }
+    }
     sort = sort.copy(
         preferKeywords = profile.sort.preferKeywords.toMutableList(),
         preferLanguages = profile.sort.preferLanguages.toMutableList(),
@@ -482,6 +505,24 @@ fun Settings.addonFilterRules(): Map<Int, AddonFilterRule> =
         )
     }
 
+fun Settings.addonFilterRulesById(): Map<String, AddonFilterRule> =
+    addons.associate { addon ->
+        addon.id to AddonFilterRule(
+            useUniversalFilter = addon.useUniversalFilter,
+            addonFilter = if (addon.useAddonFilter) addon.addonFilter else null,
+        )
+    }
+
+fun Settings.addonLimits(): Map<Int, Int> =
+    addons.withIndex().mapNotNull { (index, addon) ->
+        addon.maxLinks.takeIf { it > 0 }?.let { index to it }
+    }.toMap()
+
+fun Settings.addonLimitsById(): Map<String, Int> =
+    addons.mapNotNull { addon ->
+        addon.maxLinks.takeIf { it > 0 }?.let { addon.id to it }
+    }.toMap()
+
 fun Settings.snapshot(): Settings = copy(
     addons = addons.map { addon ->
         addon.copy(
@@ -503,15 +544,21 @@ fun Settings.snapshot(): Settings = copy(
     subtitleLanguages = subtitleLanguages.toMutableList(),
     streamFormat = streamFormat.copy(fields = streamFormat.fields.toMutableList()),
     profiles = profiles.mapValues { (_, profile) ->
-        val settings = Settings(
-            filter = profile.filter,
-            sort = profile.sort,
-            detailedLabels = profile.detailedLabels,
-            streamFormat = profile.streamFormat,
-            fetchSubtitles = profile.fetchSubtitles,
-            subtitleLanguages = profile.subtitleLanguages,
+        profile.copy(
+            filter = profile.filter.deepCopy(),
+            addonFilters = profile.addonFilters.mapValues { (_, addonProfile) ->
+                addonProfile.copy(addonFilter = addonProfile.addonFilter.deepCopy())
+            }.toMutableMap(),
+            sort = profile.sort.copy(
+                preferKeywords = profile.sort.preferKeywords.toMutableList(),
+                preferLanguages = profile.sort.preferLanguages.toMutableList(),
+                preferCodecs = profile.sort.preferCodecs.toMutableList(),
+                preferAudio = profile.sort.preferAudio.toMutableList(),
+                customOrder = profile.sort.customOrder.map { it.copy() }.toMutableList(),
+            ),
+            streamFormat = profile.streamFormat.copy(fields = profile.streamFormat.fields.toMutableList()),
+            subtitleLanguages = profile.subtitleLanguages.toMutableList(),
         )
-        settings.profileSnapshot()
     }.toMutableMap(),
 )
 
@@ -598,7 +645,15 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
                     fetchSubtitles = profile.fetchSubtitles,
                     subtitleLanguages = profile.subtitleLanguages,
                 ).sanitizeSettings(includeProfiles = false)
-                name to profileSettings.profileSnapshot()
+                val sanitizedSnapshot = profileSettings.profileSnapshot()
+                sanitizedSnapshot.addonFilters = profile.addonFilters
+                    .filterKeys { it.isNotBlank() }
+                    .mapValues { (_, entry) ->
+                        entry.copy(
+                            addonFilter = entry.addonFilter.deepCopy().apply { sanitizeInPlace() },
+                        )
+                    }.toMutableMap()
+                name to sanitizedSnapshot
             }.toMutableMap()
         if (profiles.isEmpty()) profiles["Default"] = profileSnapshot()
         if (activeProfile !in profiles) activeProfile = profiles.keys.first()

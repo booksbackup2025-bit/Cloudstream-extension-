@@ -36,6 +36,7 @@ class ParsedStream(
     /** Lower-case text of name/title/description/filename that keyword filters run against. */
     val text: String,
     val info: StreamInfo,
+    val addonId: String = "",
 ) {
     val isMagnet: Boolean get() = raw.url.isNullOrBlank() && !raw.infoHash.isNullOrBlank()
     val isDirect: Boolean get() = !raw.url.isNullOrBlank()
@@ -334,9 +335,9 @@ object StreamParser {
         return (value * unit).toLong()
     }
 
-    fun parsed(addonIndex: Int, addonName: String, raw: RawStream): ParsedStream {
+    fun parsed(addonIndex: Int, addonName: String, raw: RawStream, addonId: String = ""): ParsedStream {
         val (info, text) = parse(raw)
-        return ParsedStream(addonIndex, addonName, raw, text, info)
+        return ParsedStream(addonIndex, addonName, raw, text, info, addonId)
     }
 }
 
@@ -347,21 +348,80 @@ object StreamParser {
 object StreamFilter {
     private const val MAX_REGEX_LENGTH = 256
     private const val MAX_REGEX_CACHE_ENTRIES = 128
+    private const val MAX_KEYWORD_SET_CACHE_ENTRIES = 64
     private const val MAX_REPEAT_BOUND = 256L
     private const val MAX_REPEAT_BUDGET = 1024L
     private const val MAX_REGEX_PROGRAM_SIZE = 4096
+    private const val MAX_COMBINED_REGEX_PROGRAM_SIZE = MAX_REGEX_PROGRAM_SIZE * 4
+    private val COUNTED_REPEAT_BODY = Regex("""\d+(,\d*)?""")
 
     private data class CountedRepeat(val endIndex: Int, val maximum: Long)
 
     // Access-ordered and synchronized: settings can be edited while stream requests are running.
     // Null values are cached too, so invalid/unsafe patterns are not recompiled for every stream.
     private val regexCache = LinkedHashMap<String, Pattern?>(64, 0.75f, true)
+    private val keywordSetCache = LinkedHashMap<List<String>, CompiledKeywordSet>(32, 0.75f, true)
+
+    internal class CompiledKeywordSet private constructor(
+        val validKeywords: List<String>,
+        private val plainLiterals: Array<String>,
+        private val combinedPattern: Pattern?,
+        private val fallbackPatterns: Array<Pattern>,
+    ) {
+        val isEmpty: Boolean
+            get() = plainLiterals.isEmpty() && combinedPattern == null && fallbackPatterns.isEmpty()
+
+        fun matches(lowerText: String): Boolean {
+            for (i in 0 until plainLiterals.size) {
+                if (lowerText.contains(plainLiterals[i])) return true
+            }
+            if (combinedPattern != null) {
+                return combinedPattern.matcher(lowerText).find()
+            }
+            for (i in 0 until fallbackPatterns.size) {
+                if (fallbackPatterns[i].matcher(lowerText).find()) return true
+            }
+            return false
+        }
+
+        companion object {
+            val EMPTY = CompiledKeywordSet(emptyList(), emptyArray(), null, emptyArray())
+
+            fun of(
+                validKeywords: List<String>,
+                plainLiterals: Array<String>,
+                combinedPattern: Pattern?,
+                fallbackPatterns: Array<Pattern>,
+            ): CompiledKeywordSet = CompiledKeywordSet(
+                validKeywords = validKeywords,
+                plainLiterals = plainLiterals,
+                combinedPattern = combinedPattern,
+                fallbackPatterns = fallbackPatterns,
+            )
+        }
+    }
+
+    private fun isDelimitedRegex(trimmed: String): Boolean =
+        trimmed.length > 2 && trimmed[0] == '/' && trimmed[trimmed.length - 1] == '/'
+
+    private fun resolutionBit(resolution: Int): Int = when (resolution) {
+        2160 -> 1 shl 0
+        1440 -> 1 shl 1
+        1080 -> 1 shl 2
+        720 -> 1 shl 3
+        576 -> 1 shl 4
+        480 -> 1 shl 5
+        360 -> 1 shl 6
+        240 -> 1 shl 7
+        0 -> 1 shl 8
+        else -> 0
+    }
 
     /** Plain keywords are case-insensitive substrings. Wrap in slashes for a regex: /x26[45]/ */
     fun matchesKeyword(lowerText: String, keyword: String): Boolean {
         val k = keyword.trim()
         if (k.isEmpty()) return false
-        if (k.length > 2 && k.startsWith("/") && k.endsWith("/")) {
+        if (isDelimitedRegex(k)) {
             return compiledRegex(k)?.matcher(lowerText)?.find() == true
         }
         return lowerText.contains(k.lowercase(Locale.ROOT))
@@ -400,6 +460,93 @@ object StreamFilter {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Precompiles all valid keywords once, deduplicates literals, and fuses multiple valid RE2/J
+     * regexes into a single alternation so bulk filtering scans each stream once without cache locks.
+     */
+    internal fun compiledKeywords(keywords: List<String>): CompiledKeywordSet {
+        if (keywords.isEmpty()) return CompiledKeywordSet.EMPTY
+        val key = keywords.toList()
+        synchronized(keywordSetCache) {
+            keywordSetCache[key]?.let { return it }
+        }
+        val built = buildCompiledKeywordSet(key)
+        synchronized(keywordSetCache) {
+            keywordSetCache[key]?.let { return it }
+            keywordSetCache[key] = built
+            if (keywordSetCache.size > MAX_KEYWORD_SET_CACHE_ENTRIES) {
+                val eldest = keywordSetCache.entries.iterator()
+                if (eldest.hasNext()) {
+                    eldest.next()
+                    eldest.remove()
+                }
+            }
+        }
+        return built
+    }
+
+    private fun buildCompiledKeywordSet(keywords: List<String>): CompiledKeywordSet {
+        val validKeywords = ArrayList<String>(keywords.size)
+        val literals = ArrayList<String>()
+        val seenLiterals = HashSet<String>()
+        val regexSources = ArrayList<String>()
+        val seenRegexSources = HashSet<String>()
+        val compiledPatterns = ArrayList<Pattern>()
+
+        for (raw in keywords) {
+            val k = raw.trim()
+            if (k.isEmpty()) continue
+            if (isDelimitedRegex(k)) {
+                val compiled = compiledRegex(k)
+                if (compiled != null) {
+                    validKeywords += raw
+                    val src = k.substring(1, k.length - 1)
+                    if (seenRegexSources.add(src)) {
+                        regexSources += src
+                        compiledPatterns += compiled
+                    }
+                }
+            } else {
+                validKeywords += raw
+                val lower = k.lowercase(Locale.ROOT)
+                if (seenLiterals.add(lower)) {
+                    literals += lower
+                }
+            }
+        }
+
+        if (literals.isEmpty() && compiledPatterns.isEmpty()) {
+            return CompiledKeywordSet.EMPTY
+        }
+
+        var combinedPattern: Pattern? = null
+        var fallbackPatterns: Array<Pattern> = emptyArray()
+        when (compiledPatterns.size) {
+            0 -> Unit
+            1 -> combinedPattern = compiledPatterns[0]
+            else -> {
+                val fused = regexSources.joinToString(separator = ")|(?:", prefix = "(?:", postfix = ")")
+                combinedPattern = try {
+                    Pattern.compile(fused, Pattern.CASE_INSENSITIVE).takeIf {
+                        it.programSize() <= MAX_COMBINED_REGEX_PROGRAM_SIZE
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                if (combinedPattern == null) {
+                    fallbackPatterns = compiledPatterns.toTypedArray()
+                }
+            }
+        }
+
+        return CompiledKeywordSet.of(
+            validKeywords = validKeywords,
+            plainLiterals = literals.toTypedArray(),
+            combinedPattern = combinedPattern,
+            fallbackPatterns = fallbackPatterns,
+        )
     }
 
     /**
@@ -475,7 +622,7 @@ object StreamFilter {
         val end = source.indexOf('}', start + 1)
         if (end < 0) return null
         val body = source.substring(start + 1, end)
-        if (!body.matches(Regex("""\d+(,\d*)?"""))) return null
+        if (!body.matches(COUNTED_REPEAT_BODY)) return null
         val parts = body.split(',', limit = 2)
         val minimum = parts[0].toLongOrNull() ?: Long.MAX_VALUE
         val maximum = when {
@@ -489,32 +636,61 @@ object StreamFilter {
 
     internal fun regexCacheSizeForTests(): Int = synchronized(regexCache) { regexCache.size }
 
+    internal fun keywordSetCacheSizeForTests(): Int = synchronized(keywordSetCache) { keywordSetCache.size }
+
     fun anyMatch(lowerText: String, keywords: List<String>): Boolean =
-        keywords.any { matchesKeyword(lowerText, it) }
+        compiledKeywords(keywords).matches(lowerText)
 
     /** Finds slash-delimited patterns that are unsupported or exceed the safety limits. */
     fun invalidRegexPatterns(keywords: List<String>): List<String> =
         keywords.map { it.trim() }
-            .filter { it.length > 2 && it.startsWith("/") && it.endsWith("/") }
+            .filter { isDelimitedRegex(it) }
             .filter { pattern -> compiledRegex(pattern) == null }
             .distinct()
 
     /** Remove malformed legacy required-regex entries once per pipeline, not once per stream. */
     fun validRequiredKeywords(keywords: List<String>): List<String> =
-        keywords.filterNot { invalidRegexPatterns(listOf(it)).isNotEmpty() }
+        compiledKeywords(keywords).validKeywords
 
-    internal class PreparedFilter(val settings: FilterSettings) {
+    class PreparedFilter(val settings: FilterSettings) {
         val wantedLanguages: Set<String> = settings.requireLanguages.map { Langs.normalize(it) }.toSet()
-        val validRequiredKeywords: List<String> = validRequiredKeywords(settings.requireKeywords)
+        internal val excludeMatcher: CompiledKeywordSet = compiledKeywords(settings.excludeKeywords)
+        internal val requireMatcher: CompiledKeywordSet = compiledKeywords(settings.requireKeywords)
+        val validRequiredKeywords: List<String> = requireMatcher.validKeywords
+        val checkResolution: Boolean = settings.allowedResolutions.isNotEmpty()
+        private val allowedResolutionMask: Int
+        private val extraAllowedResolutions: Set<Int>?
+
+        init {
+            if (!checkResolution) {
+                allowedResolutionMask = 0
+                extraAllowedResolutions = null
+            } else {
+                var mask = 0
+                var extras: HashSet<Int>? = null
+                for (r in settings.allowedResolutions) {
+                    val bit = resolutionBit(r)
+                    if (bit != 0) mask = mask or bit
+                    else {
+                        if (extras == null) extras = HashSet()
+                        extras.add(r)
+                    }
+                }
+                allowedResolutionMask = mask
+                extraAllowedResolutions = extras
+            }
+        }
+
+        fun isResolutionAllowed(resolution: Int): Boolean {
+            if (!checkResolution) return true
+            val bit = resolutionBit(resolution)
+            if (bit != 0) return (allowedResolutionMask and bit) != 0
+            return extraAllowedResolutions?.contains(resolution) == true
+        }
     }
 
     fun passes(p: ParsedStream, f: FilterSettings): Boolean =
-        passes(
-            p,
-            f,
-            f.requireLanguages.map { Langs.normalize(it) }.toSet(),
-            validRequiredKeywords(f.requireKeywords),
-        )
+        failureReason(p, PreparedFilter(f)) == null
 
     fun passes(p: ParsedStream, f: FilterSettings, wantedLanguages: Set<String>): Boolean =
         passes(p, f, wantedLanguages, validRequiredKeywords(f.requireKeywords))
@@ -540,12 +716,8 @@ object StreamFilter {
     ): Boolean = failureReason(p, universalPrepared, addonRule, addonPrepared) == null
 
     /** First matching exclusion reason, shared by runtime filtering and the diagnostics preview. */
-    fun failureReason(p: ParsedStream, f: FilterSettings): String? = failureReason(
-        p,
-        f,
-        f.requireLanguages.map { Langs.normalize(it) }.toSet(),
-        validRequiredKeywords(f.requireKeywords),
-    )
+    fun failureReason(p: ParsedStream, f: FilterSettings): String? =
+        failureReason(p, PreparedFilter(f))
 
     fun failureReason(
         p: ParsedStream,
@@ -565,22 +737,62 @@ object StreamFilter {
         addonPrepared: PreparedFilter?,
     ): String? {
         if (addonRule.useUniversalFilter) {
-            val universalReason = failureReason(
-                p,
-                universalPrepared.settings,
-                universalPrepared.wantedLanguages,
-                universalPrepared.validRequiredKeywords,
-            )
+            val universalReason = failureReason(p, universalPrepared)
             if (universalReason != null) return universalReason
         }
         if (addonPrepared != null) {
-            val addonReason = failureReason(
-                p,
-                addonPrepared.settings,
-                addonPrepared.wantedLanguages,
-                addonPrepared.validRequiredKeywords,
-            )
+            val addonReason = failureReason(p, addonPrepared)
             if (addonReason != null) return addonReason
+        }
+        return null
+    }
+
+    private fun failureReason(p: ParsedStream, prepared: PreparedFilter): String? {
+        val f = prepared.settings
+        val i = p.info
+        if (p.isMagnet && f.hideMagnets) return "Magnet links"
+        if (f.hideCam && i.isCam) return "CAM / telesync"
+        if (f.hideUncachedDebrid && i.cached == false) return "Uncached debrid"
+        if (!prepared.isResolutionAllowed(i.resolution)) return "Resolution"
+
+        if (f.hevcMode == MODE_HIDE && i.codec == "HEVC") return "HEVC mode"
+        if (f.hevcMode == MODE_ONLY && i.codec != "HEVC") return "HEVC mode"
+        val hasHdr = i.hdr != null
+        if (f.hdrMode == MODE_HIDE && hasHdr) return "HDR mode"
+        if (f.hdrMode == MODE_ONLY && !hasHdr) return "HDR mode"
+
+        val size = i.sizeBytes
+        if (f.minSizeMb > 0 || f.maxSizeGb > 0) {
+            if (size == null) {
+                if (f.strictSize) return "Unknown file size"
+            } else {
+                if (f.minSizeMb > 0 && size < f.minSizeMb * MB) return "File size"
+                if (f.maxSizeGb > 0 && size > f.maxSizeGb * GB) return "File size"
+            }
+        }
+        val seeders = i.seeders
+        if (f.minSeeders > 0) {
+            if (seeders == null) {
+                if (f.strictSeeders) return "Unknown seeders"
+            } else if (seeders < f.minSeeders) {
+                return "Seeders"
+            }
+        }
+
+        if (!prepared.excludeMatcher.isEmpty && prepared.excludeMatcher.matches(p.text)) return "Excluded keyword"
+        // Invalid regexes may exist in older backups. Ignore them at runtime rather than allowing
+        // one malformed "require" pattern to hide every stream after an upgrade.
+        if (!prepared.requireMatcher.isEmpty && !prepared.requireMatcher.matches(p.text)) return "Required keyword"
+
+        val have = i.languages
+        if (f.strictLanguage && have.isEmpty()) return "Unknown language"
+        if (f.requireLanguages.isNotEmpty()) {
+            val ok = when {
+                "multi" in have -> true
+                have.isEmpty() -> !f.strictLanguage
+                else -> have.any { it in prepared.wantedLanguages }
+            }
+            if (!ok) return "Language"
         }
         return null
     }
@@ -604,12 +816,22 @@ object StreamFilter {
         if (f.hdrMode == MODE_ONLY && !hasHdr) return "HDR mode"
 
         val size = i.sizeBytes
-        if (size != null) {
-            if (f.minSizeMb > 0 && size < f.minSizeMb * MB) return "File size"
-            if (f.maxSizeGb > 0 && size > f.maxSizeGb * GB) return "File size"
+        if (f.minSizeMb > 0 || f.maxSizeGb > 0) {
+            if (size == null) {
+                if (f.strictSize) return "Unknown file size"
+            } else {
+                if (f.minSizeMb > 0 && size < f.minSizeMb * MB) return "File size"
+                if (f.maxSizeGb > 0 && size > f.maxSizeGb * GB) return "File size"
+            }
         }
         val seeders = i.seeders
-        if (f.minSeeders > 0 && seeders != null && seeders < f.minSeeders) return "Seeders"
+        if (f.minSeeders > 0) {
+            if (seeders == null) {
+                if (f.strictSeeders) return "Unknown seeders"
+            } else if (seeders < f.minSeeders) {
+                return "Seeders"
+            }
+        }
 
         if (f.excludeKeywords.isNotEmpty() && anyMatch(p.text, f.excludeKeywords)) return "Excluded keyword"
         // Invalid regexes may exist in older backups. Ignore them at runtime rather than allowing
@@ -695,8 +917,11 @@ object StreamSorter {
         val audioRanks = java.util.IdentityHashMap<ParsedStream, Int>()
 
         if (s.preferKeywords.isNotEmpty()) {
-            chain += compareByDescending<ParsedStream> {
-                if (keywordMatches.getOrPut(it) { StreamFilter.anyMatch(it.text, s.preferKeywords) }) 1 else 0
+            val preferMatcher = StreamFilter.compiledKeywords(s.preferKeywords)
+            if (!preferMatcher.isEmpty) {
+                chain += compareByDescending<ParsedStream> {
+                    if (keywordMatches.getOrPut(it) { preferMatcher.matches(it.text) }) 1 else 0
+                }
             }
         }
         if (s.preferLanguages.isNotEmpty()) {
@@ -918,10 +1143,15 @@ object StreamPipeline {
         )
         val (info, text) = StreamParser.parse(mergedRaw)
         // Keep the first addon's identity and priority, but enrich its metadata and subtitles.
-        return ParsedStream(first.addonIndex, first.addonName, mergedRaw, text, info)
+        return ParsedStream(first.addonIndex, first.addonName, mergedRaw, text, info, first.addonId)
     }
 
     private val DEFAULT_ADDON_RULE = AddonFilterRule()
+
+    private class DedupeGroup(
+        var merged: ParsedStream,
+        val sources: MutableList<ParsedStream>,
+    )
 
     fun process(
         items: List<ParsedStream>,
@@ -929,53 +1159,134 @@ object StreamPipeline {
         sort: SortSettings,
         applyLimits: Boolean = true,
         addonFilters: Map<Int, AddonFilterRule> = emptyMap(),
+        perAddonLimits: Map<Int, Int> = emptyMap(),
+        preparedUniversal: StreamFilter.PreparedFilter? = null,
+        preparedAddonFilters: Map<Int, StreamFilter.PreparedFilter>? = null,
     ): List<ParsedStream> {
-        // Merge duplicate records before filtering so a richer copy from another addon can fill
-        // missing resolution, language, filename, headers or subtitle information.
-        val positions = HashMap<String, Int>()
-        val unique = ArrayList<ParsedStream>(items.size)
-        for (stream in items.sortedBy { it.addonIndex }) {
+        var alreadySorted = true
+        for (idx in 1 until items.size) {
+            if (items[idx].addonIndex < items[idx - 1].addonIndex) {
+                alreadySorted = false
+                break
+            }
+        }
+        val orderedItems = if (alreadySorted) items else items.sortedBy { it.addonIndex }
+
+        // Merge duplicate records first so richer metadata (filename, subtitles, languages) fills gaps,
+        // while tracking every addon that supplied the link so per-addon filters still allow any passing copy.
+        val positions = HashMap<String, Int>(orderedItems.size)
+        val unique = ArrayList<DedupeGroup>(orderedItems.size)
+        for (stream in orderedItems) {
             val key = dedupeKey(stream)
             if (key == null) {
-                unique += stream
+                unique += DedupeGroup(stream, mutableListOf(stream))
                 continue
             }
             val existingIndex = positions[key]
             if (existingIndex == null) {
                 positions[key] = unique.size
-                unique += stream
+                unique += DedupeGroup(stream, mutableListOf(stream))
             } else {
-                unique[existingIndex] = mergeDuplicate(unique[existingIndex], stream)
+                val group = unique[existingIndex]
+                group.merged = mergeDuplicate(group.merged, stream)
+                if (group.sources.none { it.addonIndex == stream.addonIndex }) {
+                    group.sources += stream
+                }
             }
         }
 
-        val universalPrepared = StreamFilter.PreparedFilter(filter)
-        val preparedAddonFilters = HashMap<Int, StreamFilter.PreparedFilter>(addonFilters.size)
-        addonFilters.forEach { (addonIndex, rule) ->
-            rule.addonFilter?.let { preparedAddonFilters[addonIndex] = StreamFilter.PreparedFilter(it) }
+        val universalPrepared = preparedUniversal ?: StreamFilter.PreparedFilter(filter)
+        val effectiveAddonPrepared = preparedAddonFilters ?: buildMap<Int, StreamFilter.PreparedFilter>(addonFilters.size) {
+            addonFilters.forEach { (addonIndex, rule) ->
+                rule.addonFilter?.let { put(addonIndex, StreamFilter.PreparedFilter(it)) }
+            }
         }
-        val filtered = unique.filter { stream ->
-            val rule = addonFilters[stream.addonIndex] ?: DEFAULT_ADDON_RULE
-            StreamFilter.passes(stream, universalPrepared, rule, preparedAddonFilters[stream.addonIndex])
-        }
-        val sorted = filtered.sortedWith(StreamSorter.comparator(sort))
-        val hasAddonPerAddonLimit = addonFilters.values.any { (it.addonFilter?.maxPerAddon ?: 0) > 0 }
-        if (!applyLimits || (filter.maxPerAddon <= 0 && filter.maxTotal <= 0 && !hasAddonPerAddonLimit)) return sorted
 
-        // Apply both limits in one pass and stop as soon as the total cap is reached.
+        val hasAddonPerAddonLimit = addonFilters.values.any { (it.addonFilter?.maxPerAddon ?: 0) > 0 } ||
+            perAddonLimits.values.any { it > 0 }
+        val needsLimits = applyLimits && (filter.maxPerAddon > 0 || filter.maxTotal > 0 || hasAddonPerAddonLimit)
+
+        val passingSourcesByStream = if (needsLimits) {
+            java.util.IdentityHashMap<ParsedStream, List<ParsedStream>>(unique.size)
+        } else null
+        val filtered = ArrayList<ParsedStream>(unique.size)
+        for (group in unique) {
+            if (group.sources.size == 1) {
+                val only = group.sources[0]
+                val rule = addonFilters[only.addonIndex] ?: DEFAULT_ADDON_RULE
+                if (!StreamFilter.passes(group.merged, universalPrepared, rule, effectiveAddonPrepared[only.addonIndex])) {
+                    continue
+                }
+                if (passingSourcesByStream != null) {
+                    passingSourcesByStream[group.merged] = group.sources
+                }
+                filtered += group.merged
+            } else {
+                val passingSources = ArrayList<ParsedStream>(group.sources.size)
+                for (source in group.sources) {
+                    val rule = addonFilters[source.addonIndex] ?: DEFAULT_ADDON_RULE
+                    if (StreamFilter.passes(group.merged, universalPrepared, rule, effectiveAddonPrepared[source.addonIndex])) {
+                        passingSources += source
+                    }
+                }
+                if (passingSources.isEmpty()) continue
+                val primary = passingSources[0]
+                val attributed = if (primary.addonIndex == group.merged.addonIndex) {
+                    group.merged
+                } else {
+                    ParsedStream(
+                        primary.addonIndex,
+                        primary.addonName,
+                        group.merged.raw,
+                        group.merged.text,
+                        group.merged.info,
+                        primary.addonId,
+                    )
+                }
+                if (passingSourcesByStream != null) {
+                    passingSourcesByStream[attributed] = passingSources
+                }
+                filtered += attributed
+            }
+        }
+
+        val sorted = filtered.sortedWith(StreamSorter.comparator(sort))
+        if (!needsLimits) return sorted
+
+        fun capForAddon(addonIndex: Int): Int {
+            val rule = addonFilters[addonIndex] ?: DEFAULT_ADDON_RULE
+            val universalPerAddon = if (rule.useUniversalFilter) filter.maxPerAddon.takeIf { it > 0 } else null
+            val customPerAddon = rule.addonFilter?.maxPerAddon?.takeIf { it > 0 }
+            val addonMenuLimit = perAddonLimits[addonIndex]?.takeIf { it > 0 }
+            return listOfNotNull(universalPerAddon, customPerAddon, addonMenuLimit).minOrNull() ?: 0
+        }
+
+        // Apply both limits in one pass and fall back to an alternate passing addon if the primary hit its cap.
         val perAddon = HashMap<Int, Int>()
         val result = ArrayList<ParsedStream>(minOf(sorted.size, filter.maxTotal.takeIf { it > 0 } ?: sorted.size))
         for (stream in sorted) {
-            val rule = addonFilters[stream.addonIndex] ?: DEFAULT_ADDON_RULE
-            val universalPerAddon = if (rule.useUniversalFilter) filter.maxPerAddon.takeIf { it > 0 } else null
-            val customPerAddon = rule.addonFilter?.maxPerAddon?.takeIf { it > 0 }
-            val addonCap = listOfNotNull(universalPerAddon, customPerAddon).minOrNull() ?: 0
-            if (addonCap > 0) {
-                val count = (perAddon[stream.addonIndex] ?: 0) + 1
-                if (count > addonCap) continue
-                perAddon[stream.addonIndex] = count
+            val passingSources = passingSourcesByStream[stream] ?: listOf(stream)
+            val chosenSource = passingSources.firstOrNull { source ->
+                val cap = capForAddon(source.addonIndex)
+                cap <= 0 || (perAddon[source.addonIndex] ?: 0) < cap
+            } ?: continue
+            val chosenCap = capForAddon(chosenSource.addonIndex)
+            if (chosenCap > 0) {
+                perAddon[chosenSource.addonIndex] = (perAddon[chosenSource.addonIndex] ?: 0) + 1
             }
-            result += stream
+            val finalStream = if (chosenSource.addonIndex == stream.addonIndex) {
+                stream
+            } else {
+                ParsedStream(
+                    chosenSource.addonIndex,
+                    chosenSource.addonName,
+                    stream.raw,
+                    stream.text,
+                    stream.info,
+                    chosenSource.addonId,
+                )
+            }
+            result += finalStream
             if (filter.maxTotal > 0 && result.size >= filter.maxTotal) break
         }
         return result
@@ -996,24 +1307,29 @@ internal class StreamEmissionTracker(
     var emittedCount: Int = 0
         private set
 
+    private fun addonLimitFor(addonIndex: Int, rule: AddonFilterRule): Int = listOfNotNull(
+        if (rule.useUniversalFilter) filter.maxPerAddon.takeIf { it > 0 } else null,
+        rule.addonFilter?.maxPerAddon?.takeIf { it > 0 },
+        perAddonLimits[addonIndex]?.takeIf { it > 0 },
+    ).minOrNull() ?: 0
+
     /** [processed] must already be filtered, deduplicated and sorted by [StreamPipeline]. */
-    fun takeNew(processed: List<ParsedStream>): List<ParsedStream> {
+    fun takeNew(processed: List<ParsedStream>, reserveGlobalSlots: Int = 0): List<ParsedStream> {
         val result = ArrayList<ParsedStream>()
+        val effectiveTotalLimit = if (filter.maxTotal > 0) {
+            (filter.maxTotal - reserveGlobalSlots.coerceAtLeast(0)).coerceAtLeast(1)
+        } else 0
         for (stream in processed) {
             // Direct URLs and magnet hashes are the only inputs to this tracker, so every
             // candidate has a stable identity. Refuse an unidentifiable record rather than
             // risking the same link being emitted more than once.
             val key = StreamDeduplication.key(stream) ?: continue
             if (!emittedKeys.add(key)) continue
-            if (filter.maxTotal > 0 && emittedCount >= filter.maxTotal) continue
+            if (effectiveTotalLimit > 0 && emittedCount >= effectiveTotalLimit) continue
 
             val rule = addonFilters[stream.addonIndex] ?: AddonFilterRule()
             val addonCount = emittedPerAddon[stream.addonIndex] ?: 0
-            val addonLimit = listOfNotNull(
-                if (rule.useUniversalFilter) filter.maxPerAddon.takeIf { it > 0 } else null,
-                rule.addonFilter?.maxPerAddon?.takeIf { it > 0 },
-                perAddonLimits[stream.addonIndex]?.takeIf { it > 0 },
-            ).minOrNull() ?: 0
+            val addonLimit = addonLimitFor(stream.addonIndex, rule)
             if (addonLimit > 0 && addonCount >= addonLimit) continue
 
             emittedPerAddon[stream.addonIndex] = addonCount + 1
@@ -1021,6 +1337,21 @@ internal class StreamEmissionTracker(
             result += stream
         }
         return result
+    }
+
+    fun tryTakeExternal(stream: ParsedStream): Boolean {
+        val key = StreamDeduplication.externalKey(stream) ?: return false
+        if (!emittedKeys.add(key)) return false
+        if (filter.maxTotal > 0 && emittedCount >= filter.maxTotal) return false
+
+        val rule = addonFilters[stream.addonIndex] ?: AddonFilterRule()
+        val addonCount = emittedPerAddon[stream.addonIndex] ?: 0
+        val addonLimit = addonLimitFor(stream.addonIndex, rule)
+        if (addonLimit > 0 && addonCount >= addonLimit) return false
+
+        emittedPerAddon[stream.addonIndex] = addonCount + 1
+        emittedCount++
+        return true
     }
 }
 

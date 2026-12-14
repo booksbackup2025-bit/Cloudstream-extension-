@@ -31,6 +31,7 @@ object SettingsBackupManager {
             snapshot.externalRows.clear()
             snapshot.catalogOrder.clear()
             snapshot.customCatalogNames.clear()
+            snapshot.profiles.values.forEach { it.addonFilters.clear() }
         }
 
         return Json.toJson(
@@ -64,7 +65,8 @@ object SettingsBackupManager {
             val containsSourceData = envelope.includesAddonUrls ||
                 rawSettings.addons.isNotEmpty() ||
                 rawSettings.externalRows.isNotEmpty() ||
-                rawSettings.catalogOrder.isNotEmpty()
+                rawSettings.catalogOrder.isNotEmpty() ||
+                rawSettings.profiles.values.any { it.addonFilters.isNotEmpty() }
             return envelope.copy(
                 includesAddonUrls = containsSourceData,
                 settings = rawSettings.sanitized(),

@@ -255,6 +255,80 @@ class CoreLogicTest {
     }
 
     @Test
+    fun fusedRe2jKeywordSetsMatchMixedPlainAndRegexRulesAcrossBulkStreams() {
+        val excludeKeywords = mutableListOf(
+            "dubbed",
+            "/\\b(hd)?cam\\b/",
+            "/x26[4]/",
+            "/[/", // invalid regex must be skipped without breaking valid fused patterns
+            "/\\bhard\\.?sub\\b/",
+        )
+        val requireKeywords = mutableListOf(
+            "/\\b(web[.\\-_ ]?dl|bluray)\\b/",
+            "/\\b(1080|2160)p\\b/",
+            "remux",
+        )
+        val filter = FilterSettings(
+            allowedResolutions = mutableListOf(2160, 1080),
+            excludeKeywords = excludeKeywords,
+            requireKeywords = requireKeywords,
+        )
+        val prepared = StreamFilter.PreparedFilter(filter)
+
+        val kept = StreamParser.parsed(
+            0, "Addon",
+            RawStream(name = "Movie.2026.2160p.WEB-DL.HEVC.x265", url = "https://cdn.example/keep.mkv"),
+        )
+        val excludedByRegex = StreamParser.parsed(
+            0, "Addon",
+            RawStream(name = "Movie.2026.1080p.WEB-DL.x264", url = "https://cdn.example/x264.mkv"),
+        )
+        val excludedByPlain = StreamParser.parsed(
+            0, "Addon",
+            RawStream(name = "Movie.2026.1080p.WEB-DL.Dubbed", url = "https://cdn.example/dub.mkv"),
+        )
+        val missingRequired = StreamParser.parsed(
+            0, "Addon",
+            RawStream(name = "Movie.2026.1080p.WEBRip.HEVC", url = "https://cdn.example/rip.mkv"),
+        )
+
+        val candidates = buildList {
+            add(kept)
+            add(excludedByRegex)
+            add(excludedByPlain)
+            add(missingRequired)
+            repeat(500) { idx ->
+                add(
+                    StreamParser.parsed(
+                        0, "Addon",
+                        RawStream(
+                            name = if (idx % 2 == 0) {
+                                "Bulk.Title.$idx.1080p.BluRay.HEVC"
+                            } else {
+                                "Bulk.Title.$idx.1080p.WEB-DL.HardSub"
+                            },
+                            url = "https://cdn.example/bulk/$idx.mkv",
+                        ),
+                    ),
+                )
+            }
+        }
+
+        val results = StreamPipeline.process(
+            candidates,
+            filter,
+            SortSettings(preferKeywords = mutableListOf("/2160p/", "/bluray/")),
+            preparedUniversal = prepared,
+        )
+        assertEquals(251, results.size)
+        assertEquals("https://cdn.example/keep.mkv", results.first().raw.url)
+        assertEquals("Excluded keyword", StreamFilter.failureReason(excludedByRegex, filter))
+        assertEquals("Excluded keyword", StreamFilter.failureReason(excludedByPlain, filter))
+        assertEquals("Required keyword", StreamFilter.failureReason(missingRequired, filter))
+        assertTrue(StreamFilter.keywordSetCacheSizeForTests() <= 64)
+    }
+
+    @Test
     fun catalogOrderSerialNumbersReorderRowsOnlyWithinTheirAddonSection() {
         val original = listOf("a1", "a2", "b1", "a3", "b2")
         val reordered = CatalogOrderMath.reorderGroup(
@@ -1035,7 +1109,11 @@ class CoreLogicTest {
 
     @Test
     fun preferencesOnlyBackupDoesNotContainAddonSecrets() {
-        val settings = sampleSettings()
+        val settings = sampleSettings().apply {
+            profiles["Default"] = profileSnapshot().apply {
+                addonFilters[addons.single().id] = AddonProfileFilterSnapshot(useUniversalFilter = false)
+            }
+        }
         val safe = SettingsBackupManager.export(settings, includeAddonUrls = false)
 
         assertFalse(safe.contains("secret-api-key"))
@@ -1045,6 +1123,7 @@ class CoreLogicTest {
         assertFalse(restored!!.includesAddonUrls)
         assertTrue(restored.settings!!.addons.isEmpty())
         assertTrue(restored.settings!!.externalRows.isEmpty())
+        assertTrue(restored.settings!!.profiles.values.all { it.addonFilters.isEmpty() })
     }
 
     @Test

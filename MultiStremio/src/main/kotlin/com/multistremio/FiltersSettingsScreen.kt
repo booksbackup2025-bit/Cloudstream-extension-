@@ -94,7 +94,13 @@ internal object FiltersSettingsScreen {
             updateSegmentedControl(ctx, colors, presetSegment, presetOptions, currentPresetIndex)
             refreshSharedIndicators(ctx, colors, controls, current.filter, modeOptions, allResolutions, resolutionLabels)
 
-            val impact = StreamDiagnostics.filterImpact(current.filter, current.addonFilterRules())
+            val impact = StreamDiagnostics.filterImpact(
+                current.filter,
+                current.addonFilterRules(),
+                current.addonLimits(),
+                current.addonFilterRulesById(),
+                current.addonLimitsById(),
+            )
             bindImpactViews(
                 impact,
                 impactSummaryView,
@@ -126,7 +132,13 @@ internal object FiltersSettingsScreen {
         addCardRow(ctx, colors, presetCard, presetBlock)
         addSection(ctx, colors, body, "Quick preset", presetCard)
 
-        val impact = StreamDiagnostics.filterImpact(f, settings.addonFilterRules())
+        val impact = StreamDiagnostics.filterImpact(
+            f,
+            settings.addonFilterRules(),
+            settings.addonLimits(),
+            settings.addonFilterRulesById(),
+            settings.addonLimitsById(),
+        )
         body.addView(sectionLabel(ctx, colors, "Last lookup"))
         val impactCard = settingsCard(ctx, colors)
         addCardRow(ctx, colors, impactCard, LinearLayout(ctx).apply {
@@ -164,12 +176,41 @@ internal object FiltersSettingsScreen {
 
         if (settings.addons.isNotEmpty()) {
             val perAddonCard = settingsCard(ctx, colors)
+            if (settings.addons.size >= 2) {
+                val enabledCount = settings.addons.count { it.useUniversalFilter }
+                addCardRow(ctx, colors, perAddonCard, valueRow(
+                    ctx, colors,
+                    "Apply to all addons",
+                    "Turn the universal filter on or off for every addon at once",
+                    "$enabledCount/${settings.addons.size} on",
+                ) {
+                    choose(
+                        ctx,
+                        "Universal filter for all addons",
+                        listOf("Enable for all addons", "Disable for all addons"),
+                        if (enabledCount == settings.addons.size) 0 else 1,
+                        onCancel = again,
+                    ) { choice ->
+                        val enableAll = choice == 0
+                        saveSettings(ctx) { addons.forEach { it.useUniversalFilter = enableAll } }
+                        again()
+                    }
+                })
+            }
             settings.addons.forEach { addon ->
+                val activeCapNote = buildList {
+                    if (addon.maxLinks > 0) add("menu cap ${addon.maxLinks}")
+                    if (addon.useAddonFilter && addon.addonFilter.maxPerAddon > 0) add("custom cap ${addon.addonFilter.maxPerAddon}")
+                }.joinToString(", ")
+                fun summaryFor(useUniversal: Boolean): String {
+                    val base = if (useUniversal) "Universal filter on" else "Universal filter off"
+                    return if (activeCapNote.isNotEmpty()) "$base · $activeCapNote" else base
+                }
                 addCardRow(ctx, colors, perAddonCard, switchActionRow(
                     ctx = ctx,
                     colors = colors,
                     title = addon.name,
-                    summary = if (addon.useUniversalFilter) "Universal filter on" else "Universal filter off",
+                    summary = summaryFor(addon.useUniversalFilter),
                     value = addonFilterStatusLabel(addon),
                     checked = addon.useUniversalFilter,
                     switchDescription = "Use universal filter for ${addon.name}",
@@ -180,7 +221,7 @@ internal object FiltersSettingsScreen {
                     val updated = Config.snapshot().addons.firstOrNull { it.id == addon.id }
                         ?: addon.copy(useUniversalFilter = enabled)
                     updateDisplay(
-                        if (updated.useUniversalFilter) "Universal filter on" else "Universal filter off",
+                        summaryFor(updated.useUniversalFilter),
                         addonFilterStatusLabel(updated),
                     )
                     refreshFilterIndicators()
@@ -235,12 +276,14 @@ internal object FiltersSettingsScreen {
 
             val impact = if (currentIndex >= 0) {
                 StreamDiagnostics.filterImpactForAddon(
-                    currentIndex,
-                    currentSettings.filter,
-                    AddonFilterRule(
+                    addonId = currentAddon.id,
+                    addonIndex = currentIndex,
+                    universalFilter = currentSettings.filter,
+                    rule = AddonFilterRule(
                         useUniversalFilter = currentAddon.useUniversalFilter,
                         addonFilter = if (currentAddon.useAddonFilter) currentAddon.addonFilter else null,
                     ),
+                    addonMenuLimit = currentAddon.maxLinks,
                 )
             } else null
             bindImpactViews(
@@ -255,7 +298,7 @@ internal object FiltersSettingsScreen {
         addCardRow(ctx, colors, behaviorCard, switchRow(
             ctx, colors,
             "Use universal filter",
-            "Apply the global Filters tab rules to this addon (on by default)",
+            "Also require streams to pass the global Filters tab rules (on by default)",
             a.useUniversalFilter,
         ) { enabled ->
             saveAddon { useUniversalFilter = enabled }
@@ -264,7 +307,7 @@ internal object FiltersSettingsScreen {
         customToggleRow = switchRow(
             ctx, colors,
             "Enable addon-specific filters",
-            "Apply the custom rules below only to ${a.name}",
+            "Requires custom rules below for ${a.name} (combined with universal filter when both are on)",
             a.useAddonFilter,
         ) { enabled ->
             if (!syncingCustomToggle) {
@@ -277,16 +320,18 @@ internal object FiltersSettingsScreen {
         addCardRow(ctx, colors, behaviorCard, valueRow(
             ctx, colors,
             "Copy universal filter",
-            "Start from your current global Filters tab rules",
+            "Copy global rules as a standalone filter (turns universal filter off for ${a.name})",
             "Copy",
         ) {
             saveSettings(ctx) {
                 val universalCopy = filter.deepCopy()
                 addons.firstOrNull { it.id == a.id }?.let { target ->
                     target.addonFilter = universalCopy
+                    target.useUniversalFilter = false
                     target.useAddonFilter = true
                 }
             }
+            toast(ctx, "Copied universal rules to ${a.name} as a standalone filter.")
             again()
         })
         addCardRow(ctx, colors, behaviorCard, valueRow(
@@ -313,12 +358,14 @@ internal object FiltersSettingsScreen {
         val addonIndex = settings.addons.indexOfFirst { it.id == a.id }
         val impact = if (addonIndex >= 0) {
             StreamDiagnostics.filterImpactForAddon(
-                addonIndex,
-                settings.filter,
-                AddonFilterRule(
+                addonId = a.id,
+                addonIndex = addonIndex,
+                universalFilter = settings.filter,
+                rule = AddonFilterRule(
                     useUniversalFilter = a.useUniversalFilter,
                     addonFilter = if (a.useAddonFilter) a.addonFilter else null,
                 ),
+                addonMenuLimit = a.maxLinks,
             )
         } else null
         body.addView(sectionLabel(ctx, colors, "Last lookup"))
@@ -342,6 +389,18 @@ internal object FiltersSettingsScreen {
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply { bottomMargin = dp(ctx, 8) })
 
+        val otherLimits = buildList {
+            if (a.maxLinks > 0) add("addon menu cap ${a.maxLinks}")
+            if (a.useUniversalFilter && settings.filter.maxPerAddon > 0) {
+                add("universal per-addon ${settings.filter.maxPerAddon}")
+            }
+        }
+        val maxPerAddonSummary = if (otherLimits.isNotEmpty()) {
+            "0 means off · Smallest active limit applies (${otherLimits.joinToString(", ")})"
+        } else {
+            "0 means no custom per-addon limit"
+        }
+
         controls = renderFilterRuleControls(
             ctx = ctx,
             colors = colors,
@@ -349,6 +408,7 @@ internal object FiltersSettingsScreen {
             f = a.addonFilter,
             includeMaxTotal = false,
             maxPerAddonTitle = "Maximum results from this addon",
+            maxPerAddonSummary = maxPerAddonSummary,
             readFilter = {
                 Config.snapshot().addons.firstOrNull { it.id == a.id }?.addonFilter ?: FilterSettings()
             },
@@ -371,6 +431,7 @@ internal object FiltersSettingsScreen {
         f: FilterSettings,
         includeMaxTotal: Boolean,
         maxPerAddonTitle: String,
+        maxPerAddonSummary: String = "0 means no per-addon limit",
         readFilter: () -> FilterSettings,
         updateFilter: (FilterSettings.() -> Unit) -> Unit,
         onCancelNavigation: () -> Unit,
@@ -472,14 +533,32 @@ internal object FiltersSettingsScreen {
                 onAfterDialogEdit()
             }
         })
+        addCardRow(ctx, colors, moreCard, switchRow(
+            ctx, colors, "Strict file size",
+            "Hide streams with unknown file size when a size limit is set",
+            f.strictSize,
+        ) { enabled ->
+            updateFilter { strictSize = enabled }
+            onControlChanged()
+        })
         addCardRow(ctx, colors, moreCard, valueRow(
-            ctx, colors, "Minimum seeders", "Streams without seeder data are kept", limit(f.minSeeders, ""),
+            ctx, colors, "Minimum seeders",
+            "Streams without seeder data are kept unless Strict seeders is on",
+            limit(f.minSeeders, ""),
         ) {
             boundedNumber(ctx, "Minimum seeders (0 = off)", f.minSeeders, 0, 10_000_000,
                 "Enter a whole number from 0 to 10,000,000.", onCancel = onCancelNavigation) { value ->
                 updateFilter { minSeeders = value }
                 onAfterDialogEdit()
             }
+        })
+        addCardRow(ctx, colors, moreCard, switchRow(
+            ctx, colors, "Strict seeders",
+            "Hide streams without seeder data when minimum seeders is set",
+            f.strictSeeders,
+        ) { enabled ->
+            updateFilter { strictSeeders = enabled }
+            onControlChanged()
         })
         addCardRow(ctx, colors, moreCard, keywordEditor(
             ctx, colors, "Exclude keywords", "Matching terms hide a stream",
@@ -535,7 +614,7 @@ internal object FiltersSettingsScreen {
 
         val limitsCard = settingsCard(ctx, colors)
         addCardRow(ctx, colors, limitsCard, valueRow(
-            ctx, colors, maxPerAddonTitle, "0 means no per-addon limit", limit(f.maxPerAddon, ""),
+            ctx, colors, maxPerAddonTitle, maxPerAddonSummary, limit(f.maxPerAddon, ""),
         ) {
             boundedNumber(ctx, "$maxPerAddonTitle (0 = off)", f.maxPerAddon, 0, 50_000,
                 "Enter a whole number from 0 to 50,000.", onCancel = onCancelNavigation) { value ->

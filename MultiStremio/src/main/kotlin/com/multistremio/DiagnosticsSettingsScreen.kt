@@ -104,7 +104,14 @@ internal object DiagnosticsSettingsScreen {
             }) }
         }
         val content = vertical(ctx, dp(ctx, 10)).apply { addView(summary) }
-        val filterImpact = StreamDiagnostics.filterImpact(Config.snapshot().filter)
+        val currentConfig = Config.snapshot()
+        val filterImpact = StreamDiagnostics.filterImpact(
+            currentConfig.filter,
+            currentConfig.addonFilterRules(),
+            currentConfig.addonLimits(),
+            currentConfig.addonFilterRulesById(),
+            currentConfig.addonLimitsById(),
+        )
         if (filterImpact != null) {
             val reasonRows = filterImpact.reasons.entries.sortedByDescending { it.value }
             content.addView(text(ctx, "Why links are hidden", 13f, colors.primary, true).apply {

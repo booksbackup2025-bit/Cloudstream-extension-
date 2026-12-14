@@ -316,18 +316,58 @@ object StreamDiagnostics {
     fun filterImpact(
         universalFilter: FilterSettings,
         addonRules: Map<Int, AddonFilterRule>,
+        perAddonLimits: Map<Int, Int> = emptyMap(),
+        addonRulesById: Map<String, AddonFilterRule> = emptyMap(),
+        perAddonLimitsById: Map<String, Int> = emptyMap(),
     ): FilterImpactEstimate? {
         val candidates = latestFilterCandidates ?: return null
         if (candidates.isEmpty()) return FilterImpactEstimate(0, 0, 0, emptyMap(), sampled = false)
         val universalPrepared = StreamFilter.PreparedFilter(universalFilter)
-        val addonPrepared = addonRules.mapNotNull { (index, rule) ->
+        val addonPreparedByIndex = addonRules.mapNotNull { (index, rule) ->
             rule.addonFilter?.let { index to StreamFilter.PreparedFilter(it) }
         }.toMap()
+        val addonPreparedById = addonRulesById.mapNotNull { (id, rule) ->
+            rule.addonFilter?.let { id to StreamFilter.PreparedFilter(it) }
+        }.toMap()
         val reasons = linkedMapOf<String, Int>()
+        val keptPerAddon = HashMap<String, Int>()
+        var keptTotal = 0
+
         candidates.forEach { candidate ->
-            val rule = addonRules[candidate.addonIndex] ?: AddonFilterRule()
-            StreamFilter.failureReason(candidate, universalPrepared, rule, addonPrepared[candidate.addonIndex])
-                ?.let { reason -> reasons[reason] = (reasons[reason] ?: 0) + 1 }
+            val useId = candidate.addonId.isNotBlank() && addonRulesById.isNotEmpty()
+            val rule = if (useId) {
+                addonRulesById[candidate.addonId] ?: AddonFilterRule()
+            } else {
+                addonRules[candidate.addonIndex] ?: AddonFilterRule()
+            }
+            val prepared = if (useId) addonPreparedById[candidate.addonId] else addonPreparedByIndex[candidate.addonIndex]
+            val contentReason = StreamFilter.failureReason(candidate, universalPrepared, rule, prepared)
+            if (contentReason != null) {
+                reasons[contentReason] = (reasons[contentReason] ?: 0) + 1
+                return@forEach
+            }
+            val menuLimit = if (candidate.addonId.isNotBlank() && perAddonLimitsById.isNotEmpty()) {
+                perAddonLimitsById[candidate.addonId]
+            } else {
+                perAddonLimits[candidate.addonIndex]
+            }
+            val addonCap = listOfNotNull(
+                if (rule.useUniversalFilter) universalFilter.maxPerAddon.takeIf { it > 0 } else null,
+                rule.addonFilter?.maxPerAddon?.takeIf { it > 0 },
+                menuLimit?.takeIf { it > 0 },
+            ).minOrNull() ?: 0
+            val addonKey = if (candidate.addonId.isNotBlank()) candidate.addonId else "#${candidate.addonIndex}"
+            val currentAddonCount = keptPerAddon[addonKey] ?: 0
+            if (addonCap > 0 && currentAddonCount >= addonCap) {
+                reasons["Addon limit"] = (reasons["Addon limit"] ?: 0) + 1
+                return@forEach
+            }
+            if (universalFilter.maxTotal > 0 && keptTotal >= universalFilter.maxTotal) {
+                reasons["Total limit"] = (reasons["Total limit"] ?: 0) + 1
+                return@forEach
+            }
+            keptPerAddon[addonKey] = currentAddonCount + 1
+            keptTotal++
         }
         val fullCount = latestSnapshot?.playableCandidates ?: candidates.size
         val sampleHidden = reasons.values.sum()
@@ -342,16 +382,47 @@ object StreamDiagnostics {
         addonIndex: Int,
         universalFilter: FilterSettings,
         rule: AddonFilterRule,
+    ): FilterImpactEstimate? = filterImpactForAddon(
+        addonId = "",
+        addonIndex = addonIndex,
+        universalFilter = universalFilter,
+        rule = rule,
+        addonMenuLimit = 0,
+    )
+
+    fun filterImpactForAddon(
+        addonId: String,
+        addonIndex: Int,
+        universalFilter: FilterSettings,
+        rule: AddonFilterRule,
+        addonMenuLimit: Int = 0,
     ): FilterImpactEstimate? {
         val allCandidates = latestFilterCandidates ?: return null
-        val candidates = allCandidates.filter { it.addonIndex == addonIndex }
+        val useAddonId = addonId.isNotBlank() && allCandidates.any { it.addonId.isNotBlank() }
+        val candidates = if (useAddonId) {
+            allCandidates.filter { it.addonId == addonId }
+        } else {
+            allCandidates.filter { it.addonIndex == addonIndex }
+        }
         if (candidates.isEmpty()) return FilterImpactEstimate(0, 0, 0, emptyMap(), sampled = false)
         val universalPrepared = StreamFilter.PreparedFilter(universalFilter)
         val addonPrepared = rule.addonFilter?.let(StreamFilter::PreparedFilter)
+        val addonCap = listOfNotNull(
+            if (rule.useUniversalFilter) universalFilter.maxPerAddon.takeIf { it > 0 } else null,
+            rule.addonFilter?.maxPerAddon?.takeIf { it > 0 },
+            addonMenuLimit.takeIf { it > 0 },
+        ).minOrNull() ?: 0
         val reasons = linkedMapOf<String, Int>()
+        var kept = 0
         candidates.forEach { candidate ->
-            StreamFilter.failureReason(candidate, universalPrepared, rule, addonPrepared)
-                ?.let { reason -> reasons[reason] = (reasons[reason] ?: 0) + 1 }
+            val contentReason = StreamFilter.failureReason(candidate, universalPrepared, rule, addonPrepared)
+            if (contentReason != null) {
+                reasons[contentReason] = (reasons[contentReason] ?: 0) + 1
+            } else if (addonCap > 0 && kept >= addonCap) {
+                reasons["Addon limit"] = (reasons["Addon limit"] ?: 0) + 1
+            } else {
+                kept++
+            }
         }
         val sampleHidden = reasons.values.sum()
         val fullSnapshotCount = latestSnapshot?.playableCandidates ?: allCandidates.size
@@ -387,6 +458,7 @@ object StreamDiagnostics {
             raw = raw,
             text = safeText,
             info = stream.info.copy(languages = stream.info.languages.toSet()),
+            addonId = stream.addonId,
         )
     }
 }

@@ -98,7 +98,7 @@ internal object ProfileSettingsScreen {
             "Profiles",
             items,
             { MainMenuSettingsScreen.show(ctx) },
-            "Profiles change stream filters, sorting, link design and subtitle preferences. Addons and homepage rows stay shared.",
+            "Profiles save stream filters (including per-addon overrides), sorting, link design and subtitle preferences. Addons and homepage rows stay shared.",
             showRefreshNotice = true,
         )
     }
@@ -147,6 +147,12 @@ internal object ProfileSettingsScreen {
                     hideCam = true,
                     maxSizeGb = 4,
                 )
+                starter.addonFilters = addons.associate { addon ->
+                    addon.id to AddonProfileFilterSnapshot(
+                        useUniversalFilter = true,
+                        useAddonFilter = false,
+                    )
+                }.toMutableMap()
                 starter.sort = SortSettings(preset = SortPreset.SMALLEST.name)
                 starter.fetchSubtitles = false
                 starter.streamFormat = StreamFormatSettings(

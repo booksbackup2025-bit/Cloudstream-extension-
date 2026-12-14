@@ -108,7 +108,10 @@ internal fun behaviorBody(
         ctx, colors, "Retry a failed addon once", "Retry timeouts and failed requests once", settings.retryFailedAddonOnce,
     ) { enabled -> saveSettings(ctx) { retryFailedAddonOnce = enabled } })
     addCardRow(ctx, colors, requests, switchRow(
-        ctx, colors, "Show links as they arrive", "Progressively send playable links before every addon finishes", settings.progressiveLinks,
+        ctx, colors,
+        "Show links as they arrive",
+        "Send links as addons finish (reserves total-limit slots for slower addons; turn off to wait and sort all addons)",
+        settings.progressiveLinks,
     ) { enabled -> saveSettings(ctx) { progressiveLinks = enabled } })
     val parallelOptions = listOf(1, 2, 4, 8, 16)
     lateinit var parallelGrid: View

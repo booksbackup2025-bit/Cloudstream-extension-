@@ -636,7 +636,22 @@ internal object AddonsSettingsScreen {
             ),
             SettingItem(
                 "Maximum links from this addon",
-                "0 means no per-addon limit",
+                run {
+                    val cfg = Config.snapshot()
+                    val otherCaps = buildList {
+                        if (a.useUniversalFilter && cfg.filter.maxPerAddon > 0) {
+                            add("universal cap: ${cfg.filter.maxPerAddon}")
+                        }
+                        if (a.useAddonFilter && a.addonFilter.maxPerAddon > 0) {
+                            add("custom filter cap: ${a.addonFilter.maxPerAddon}")
+                        }
+                    }
+                    if (otherCaps.isNotEmpty()) {
+                        "0 means off · Smallest active limit wins (${otherCaps.joinToString(", ")})"
+                    } else {
+                        "0 means no per-addon limit"
+                    }
+                },
                 SettingItemType.Value,
                 valueLabel = limit(a.maxLinks, ""),
                 onClick = {

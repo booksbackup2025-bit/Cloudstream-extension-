@@ -165,6 +165,10 @@ object Hashing {
 object Config {
     private const val PREFS = "multistremio"
     private const val KEY = "settings_v1"
+    private const val CATALOG_OFFSETS_PREFS = "multistremio_catalog_offsets"
+    private const val CATALOG_OFFSETS_KEY = "offsets_v1"
+    private const val CATALOG_OFFSET_TTL_MS = 30L * 60L * 1_000L
+    private const val CATALOG_OFFSET_MAX_ENTRIES = 128
     const val CINEMETA_URL = "https://v3-cinemeta.strem.io"
     private const val DAILY_REFRESH_MS = 24L * 60 * 60 * 1000
     private const val WEEKLY_REFRESH_MS = 7L * DAILY_REFRESH_MS
@@ -177,6 +181,9 @@ object Config {
             """{"type":"series","id":"top","name":"Popular","extra":[{"name":"search"},{"name":"genre"},{"name":"skip"}]}]}"""
 
     private var prefs: SharedPreferences? = null
+    private var offsetPrefs: SharedPreferences? = null
+
+    private data class SavedCatalogOffset(val offset: Int = 0, val savedAtMs: Long = 0L)
 
     @Volatile
     var settings: Settings = Settings()
@@ -191,7 +198,9 @@ object Config {
     }
 
     fun init(context: Context) {
-        prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        offsetPrefs = appCtx.getSharedPreferences(CATALOG_OFFSETS_PREFS, Context.MODE_PRIVATE)
         settings = runCatching {
             Json.parse<Settings>(prefs?.getString(KEY, null))?.sanitized()
         }.getOrNull() ?: Settings()
@@ -332,4 +341,51 @@ object Config {
     }
 
     fun refreshManifestsIfDue() = refreshStaleManifestsInBackground()
+
+    @Synchronized
+    fun loadCatalogOffset(key: String, nowMs: Long = System.currentTimeMillis()): Int? {
+        val store = offsetPrefs ?: return null
+        val map = readSavedOffsets(store, nowMs)
+        return map[key]?.offset
+    }
+
+    @Synchronized
+    fun saveCatalogOffset(key: String, offset: Int, nowMs: Long = System.currentTimeMillis()) {
+        val store = offsetPrefs ?: return
+        val map = readSavedOffsets(store, nowMs).toMutableMap()
+        map.remove(key)
+        map[key] = SavedCatalogOffset(offset = offset.coerceAtLeast(0), savedAtMs = nowMs)
+        while (map.size > CATALOG_OFFSET_MAX_ENTRIES) {
+            val eldest = map.keys.firstOrNull() ?: break
+            map.remove(eldest)
+        }
+        store.edit().putString(CATALOG_OFFSETS_KEY, Json.toJson(map)).apply()
+    }
+
+    @Synchronized
+    fun removeCatalogOffset(key: String, nowMs: Long = System.currentTimeMillis()) {
+        val store = offsetPrefs ?: return
+        val map = readSavedOffsets(store, nowMs).toMutableMap()
+        if (map.remove(key) != null) {
+            store.edit().putString(CATALOG_OFFSETS_KEY, Json.toJson(map)).apply()
+        }
+    }
+
+    private fun readSavedOffsets(store: SharedPreferences, nowMs: Long): LinkedHashMap<String, SavedCatalogOffset> {
+        val raw = store.getString(CATALOG_OFFSETS_KEY, null) ?: return linkedMapOf()
+        val parsed = runCatching {
+            Json.mapper.readValue(
+                raw,
+                object : com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, SavedCatalogOffset>>() {},
+            )
+        }.getOrNull() ?: return linkedMapOf()
+        val valid = linkedMapOf<String, SavedCatalogOffset>()
+        parsed.forEach { (key, entry) ->
+            val age = nowMs - entry.savedAtMs
+            if (age in 0L..CATALOG_OFFSET_TTL_MS && entry.offset > 0) {
+                valid[key] = entry
+            }
+        }
+        return valid
+    }
 }
