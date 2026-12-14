@@ -265,7 +265,7 @@ class CoreLogicTest {
         )
         val requireKeywords = mutableListOf(
             "/\\b(web[.\\-_ ]?dl|bluray)\\b/",
-            "/\\b(1080|2160)p\\b/",
+            "/\\b2160p\\b/",
             "remux",
         )
         val filter = FilterSettings(
