@@ -35,12 +35,21 @@ internal fun installDragReordering(
     var edgeScroller: Runnable? = null
     var highlighted: View? = null
     var highlightedBackground: android.graphics.drawable.Drawable? = null
+    var highlightedMode = 0 // 0 = none, 1 = before row, 2 = after last row
     val originalBackground = item.background
     val originalElevation = item.elevation
 
     fun otherRows(): List<View> =
         (0 until list.childCount).map { list.getChildAt(it) }
             .filter { it !== item && it.visibility == View.VISIBLE }
+
+    fun afterLastHighlightDrawable(): android.graphics.drawable.Drawable {
+        val accentBase = rounded(ctx, colors.accent)
+        val bodyOverlay = rounded(ctx, colors.surfaceTinted, colors.cardStroke)
+        return android.graphics.drawable.LayerDrawable(arrayOf(accentBase, bodyOverlay)).apply {
+            setLayerInset(1, 0, 0, 0, dp(ctx, 3))
+        }
+    }
 
     fun updateInsertionMarker(pointerY: Float) {
         val rows = otherRows()
@@ -50,12 +59,23 @@ internal fun installDragReordering(
             position[1] + row.height / 2f
         }
         destination = DragReorderMath.insertionIndex(centers, pointerY)
-        val nextTarget = rows.getOrNull(destination) ?: rows.lastOrNull()
-        if (nextTarget !== highlighted) {
+        val afterLast = rows.isNotEmpty() && destination >= rows.size
+        val nextTarget = if (afterLast) rows.lastOrNull() else rows.getOrNull(destination)
+        val nextMode = when {
+            nextTarget == null -> 0
+            afterLast -> 2
+            else -> 1
+        }
+        if (nextTarget !== highlighted || nextMode != highlightedMode) {
             highlighted?.background = highlightedBackground
             highlighted = nextTarget
+            highlightedMode = nextMode
             highlightedBackground = nextTarget?.background
-            nextTarget?.background = rounded(ctx, withAlpha(colors.accent, 20), colors.accent)
+            nextTarget?.background = if (nextMode == 2) {
+                afterLastHighlightDrawable()
+            } else {
+                rounded(ctx, withAlpha(colors.accent, 20), colors.accent)
+            }
         }
     }
 
@@ -70,6 +90,7 @@ internal fun installDragReordering(
         highlighted?.background = highlightedBackground
         highlighted = null
         highlightedBackground = null
+        highlightedMode = 0
     }
 
     fun finishDrag(commit: Boolean) {
@@ -78,16 +99,24 @@ internal fun installDragReordering(
         if (dragging) {
             restoreMarker()
             if (commit) {
-                val slot = destination.coerceIn(0, otherRows().size)
+                val visibleOthers = otherRows()
+                val slot = destination.coerceIn(0, visibleOthers.size)
+                val targetIndex = if (slot < visibleOthers.size) {
+                    list.indexOfChild(visibleOthers[slot]).coerceAtLeast(0)
+                } else {
+                    visibleOthers.lastOrNull()?.let { list.indexOfChild(it) + 1 } ?: list.childCount
+                }
+                val currentIndex = list.indexOfChild(item)
+                val adjustedIndex = if (currentIndex in 0 until targetIndex) targetIndex - 1 else targetIndex
                 list.removeView(item)
-                list.addView(item, slot.coerceIn(0, list.childCount))
+                list.addView(item, adjustedIndex.coerceIn(0, list.childCount))
                 onMoved()
                 onDrop()
             }
             item.translationY = 0f
             item.alpha = 1f
             item.elevation = originalElevation
-            if (!commit) item.background = originalBackground
+            item.background = originalBackground
         }
         dragging = false
         destination = -1

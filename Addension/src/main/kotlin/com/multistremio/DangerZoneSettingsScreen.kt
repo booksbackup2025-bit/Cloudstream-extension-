@@ -92,22 +92,20 @@ internal object DangerZoneSettingsScreen {
                         "",
                         false,
                         onCancel = { show(ctx) },
-                    ) { confirmation ->
-                        if (confirmation.trim() != "RESET") {
-                            toast(ctx, "Reset cancelled. Type RESET exactly to continue.")
+                        validate = { raw ->
+                            if (raw.trim() == "RESET") null else "Type RESET exactly to continue."
+                        },
+                    ) { _ ->
+                        val backup = AutomaticBackupStore(ctx).create("Before full reset", Config.snapshot())
+                        if (backup == null) {
+                            toast(ctx, "Reset cancelled because the automatic backup could not be saved.")
                             show(ctx)
-                        } else {
-                            val backup = AutomaticBackupStore(ctx).create("Before full reset", Config.snapshot())
-                            if (backup == null) {
-                                toast(ctx, "Reset cancelled because the automatic backup could not be saved.")
-                                show(ctx)
-                                return@prompt
-                            }
-                            Config.replace(Settings(seeded = true))
-                            HomeRefreshNotice.mark()
-                            toast(ctx, "Addension was reset. Use Backup and restore to recover settings if needed.")
-                            MainMenuSettingsScreen.show(ctx)
+                            return@prompt
                         }
+                        Config.replace(Settings(seeded = true))
+                        HomeRefreshNotice.mark()
+                        toast(ctx, "Addension was reset. Use Backup and restore to recover settings if needed.")
+                        MainMenuSettingsScreen.show(ctx)
                     }
                 },
             ),

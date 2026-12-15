@@ -108,6 +108,7 @@ internal object FiltersSettingsScreen {
             }
             updateControlValue(presetBlock, "Filter preset", presetOptions[currentPresetIndex])
             updateSegmentedControl(ctx, colors, presetSegment, presetOptions, currentPresetIndex)
+            updateShellHeaderBadge(SettingsDialogHost.currentScreenRoot(), presetDisplayName(current.filterPreset))
             refreshSharedIndicators(ctx, colors, controls, current.filter, modeOptions, allResolutions, resolutionLabels)
 
             val impact = StreamDiagnostics.filterImpact(
@@ -135,9 +136,30 @@ internal object FiltersSettingsScreen {
         }
         presetSegment = segmentedControl(ctx, colors, presetOptions, presetIndex) { index ->
             when (index) {
-                0 -> { applyPreset(ctx, 0); again() }
-                1 -> { applyPreset(ctx, 1); again() }
-                2 -> { applyPreset(ctx, 2); again() }
+                0, 1, 2 -> {
+                    val s = Config.snapshot().sort
+                    val hasCustomSorting = s.preset.equals("CUSTOM", true) ||
+                        s.cachedFirst ||
+                        s.overrideAppQuality ||
+                        s.preferKeywords.isNotEmpty() ||
+                        s.preferLanguages.isNotEmpty() ||
+                        s.preferCodecs.isNotEmpty() ||
+                        s.preferAudio.isNotEmpty()
+                    if (hasCustomSorting) {
+                        confirm(
+                            ctx,
+                            "Replace sorting settings?",
+                            "Switching to ${presetOptions[index]} replaces both filters and your custom sorting preferences.",
+                            onCancel = again,
+                        ) {
+                            applyPreset(ctx, index)
+                            again()
+                        }
+                    } else {
+                        applyPreset(ctx, index)
+                        again()
+                    }
+                }
                 else -> { saveSettings(ctx) { filterPreset = "CUSTOM" }; refreshFilterIndicators() }
             }
         }
@@ -286,6 +308,7 @@ internal object FiltersSettingsScreen {
             val currentSettings = Config.snapshot()
             val currentIndex = currentSettings.addons.indexOfFirst { it.id == a.id }
             val currentAddon = if (currentIndex >= 0) currentSettings.addons[currentIndex] else a
+            updateShellHeaderBadge(SettingsDialogHost.currentScreenRoot(), addonFilterStatusLabel(currentAddon))
             refreshSharedIndicators(
                 ctx, colors, controls, currentAddon.addonFilter, modeOptions, allResolutions, resolutionLabels,
             )
@@ -489,7 +512,15 @@ internal object FiltersSettingsScreen {
             val current = readFilter().allowedResolutions
             val allowed = (if (current.isEmpty()) allResolutions.toMutableSet() else current.toMutableSet())
             val resolution = RES_OPTIONS[index].first
-            if (resolution in allowed) allowed.remove(resolution) else allowed.add(resolution)
+            if (resolution in allowed) {
+                if (allowed.size <= 1) {
+                    toast(ctx, "Keep at least one resolution selected.")
+                    return@choiceChipGrid
+                }
+                allowed.remove(resolution)
+            } else {
+                allowed.add(resolution)
+            }
             updateFilter {
                 allowedResolutions = if (allowed.size == allResolutions.size) {
                     mutableListOf()
@@ -499,12 +530,35 @@ internal object FiltersSettingsScreen {
             }
             onControlChanged()
         }
+        val anyResolutionAction = text(ctx, "Any (reset all)", 11.5f, colors.accent, true).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(ctx, 32)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Select all resolutions"
+            setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4))
+            background = cardDrawable(ctx, colors.surfaceTinted, withAlpha(colors.accent, 70), 9)
+            setOnClickListener {
+                updateFilter { allowedResolutions = mutableListOf() }
+                onControlChanged()
+            }
+        }
+        val resolutionContainer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(resolutionGrid)
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.END
+                setPadding(0, dp(ctx, 6), 0, 0)
+                addView(anyResolutionAction)
+            })
+        }
         val resolutionBlock = controlBlock(
             ctx, colors,
             "Allowed resolutions",
             if (selectedResolutions.size == allResolutions.size) "Any" else "${selectedResolutions.size} selected",
             "Choose every resolution you want to keep.",
-            resolutionGrid,
+            resolutionContainer,
         )
         addCardRow(ctx, colors, qualityCard, resolutionBlock)
         addCardRow(ctx, colors, qualityCard, switchRow(

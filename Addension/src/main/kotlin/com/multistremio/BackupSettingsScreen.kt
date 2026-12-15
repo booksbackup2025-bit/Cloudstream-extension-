@@ -6,12 +6,10 @@ import android.content.Context
 import android.content.Intent
 
 internal object BackupSettingsScreen {
-    private var fullBackupMode = false
+    fun show(ctx: Context) = backupMenu(ctx, fullBackupMode = false)
 
-    fun show(ctx: Context) = backupMenu(ctx)
-
-    private fun backupMenu(ctx: Context) {
-        val again = { backupMenu(ctx) }
+    private fun backupMenu(ctx: Context, fullBackupMode: Boolean = false) {
+        val again = { backupMenu(ctx, fullBackupMode) }
 
         fun copyBackup(includeAddonUrls: Boolean) {
             val payload = createBackup(ctx, includeAddonUrls) ?: return
@@ -27,7 +25,7 @@ internal object BackupSettingsScreen {
                         "Preferences-only backup copied. Addon sources and imported extension rows were excluded."
                     },
                 )
-                settingsMainHandler.post { backupMenu(ctx) }
+                settingsMainHandler.post { backupMenu(ctx, fullBackupMode) }
             }.onFailure {
                 toast(ctx, "Could not copy the backup to the clipboard")
             }
@@ -36,7 +34,7 @@ internal object BackupSettingsScreen {
         fun exportBackupFile(includeAddonUrls: Boolean) {
             val payload = createBackup(ctx, includeAddonUrls) ?: return
             BackupFileTransfer.exportText(ctx, payload) {
-                settingsMainHandler.post { backupMenu(ctx) }
+                settingsMainHandler.post { backupMenu(ctx, fullBackupMode) }
             }
         }
 
@@ -71,8 +69,7 @@ internal object BackupSettingsScreen {
                 ctx, colors, "Backup contents", if (fullBackupMode) "Everything" else "Preferences only",
                 "Choose whether private addon URLs are included in exports.",
                 segmentedControl(ctx, colors, listOf("Preferences only", "Everything"), if (fullBackupMode) 1 else 0) { index ->
-                    fullBackupMode = index == 1
-                    backupMenu(ctx)
+                    backupMenu(ctx, index == 1)
                 },
             ))
             body.addView(modeCard, android.widget.LinearLayout.LayoutParams(
@@ -143,7 +140,7 @@ internal object BackupSettingsScreen {
                 ctx, colors, "Paste backup", "Restore a copied backup or older settings JSON", "Paste",
             ) {
                 prompt(ctx, "Restore backup from clipboard", "Paste an Addension backup or settings JSON. This replaces current settings.", "", false,
-                    onCancel = again) { pasted -> restoreBackupText(ctx, pasted, again) }
+                    onCancel = again, showPasteButton = true) { pasted -> restoreBackupText(ctx, pasted, again) }
             })
             addCardRow(ctx, colors, restore, valueRow(
                 ctx, colors, "Restore a previous version", "$snapshotCount automatic snapshot(s) on this device", "History",

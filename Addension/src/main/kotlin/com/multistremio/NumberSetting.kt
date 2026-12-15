@@ -17,14 +17,24 @@ internal fun number(
     onCancel: (() -> Unit)? = null,
     onOk: (Int) -> Unit,
 ) {
-    prompt(ctx, title, description, current.toString(), true, onCancel) { value ->
+    prompt(
+        ctx = ctx,
+        title = title,
+        message = description,
+        initial = current.toString(),
+        numeric = true,
+        onCancel = onCancel,
+        validate = { value ->
+            val parsed = value.toIntOrNull()
+            when {
+                value.isNotBlank() && parsed == null -> "That number is invalid or too large."
+                parsed != null && parsed < 0 -> "Enter 0 or a positive whole number."
+                else -> null
+            }
+        },
+    ) { value ->
         val parsed = value.toIntOrNull()
-        if (parsed == null && value.isNotBlank()) {
-            toast(ctx, "That number is invalid or too large. Nothing was saved.")
-            number(ctx, title, current, description, onCancel, onOk)
-        } else {
-            onOk((parsed ?: 0).coerceAtLeast(0))
-        }
+        onOk((parsed ?: 0).coerceAtLeast(0))
     }
 }
 

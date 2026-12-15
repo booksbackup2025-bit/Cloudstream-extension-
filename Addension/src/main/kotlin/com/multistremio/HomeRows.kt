@@ -109,7 +109,7 @@ object HomeRows {
             val status = when {
                 !available -> "Extension not installed"
                 external.enabled -> "Visible"
-                else -> "HIDDEN"
+                else -> "Hidden"
             }
             rows += HomeRowEntry(
                 key = external.key,

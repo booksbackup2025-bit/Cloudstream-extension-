@@ -14,18 +14,30 @@ object StremioClient {
     // Enforce the cap from Content-Length when available and again while streaming the body.
     private const val MAX_RESPONSE_BYTES = 2L * 1024L * 1024L
 
-    private data class FetchResult(
+    internal data class FetchResult(
         val body: String?,
         val status: String,
         val httpCode: Int? = null,
         val errorType: String? = null,
     )
 
-    private suspend fun fetch(url: String, timeoutSec: Int? = null, retryOnce: Boolean = false): FetchResult {
-        val first = fetchAttempt(url, timeoutSec)
-        if (!retryOnce || first.status == "RECEIVED") return first
-        return fetchAttempt(url, timeoutSec)
+    internal fun isRetryableFailure(status: String, httpCode: Int? = null): Boolean = when (status) {
+        "TIMEOUT", "CONNECTION_ERROR", "NETWORK_ERROR" -> true
+        "HTTP_ERROR" -> httpCode == null || httpCode == 408 || httpCode == 429 || httpCode in 500..599
+        else -> false
     }
+
+    internal suspend fun executeWithRetry(
+        retryOnce: Boolean,
+        attempt: suspend () -> FetchResult,
+    ): FetchResult {
+        val first = attempt()
+        if (!retryOnce || !isRetryableFailure(first.status, first.httpCode)) return first
+        return attempt()
+    }
+
+    private suspend fun fetch(url: String, timeoutSec: Int? = null, retryOnce: Boolean = false): FetchResult =
+        executeWithRetry(retryOnce) { fetchAttempt(url, timeoutSec) }
 
     private suspend fun fetchAttempt(url: String, timeoutSec: Int? = null): FetchResult =
         try {
@@ -84,24 +96,118 @@ object StremioClient {
         )
     }
 
-    suspend fun catalog(addon: AddonConfig, type: String, catalogId: String, extra: String?, timeoutSec: Int? = addon.timeoutSec, retryOnce: Boolean = false): List<Meta> {
-        val response = fetch(Urls.resource(addon.url, "catalog", type, catalogId, extra), timeoutSec, retryOnce)
-        return Json.parseArray<Meta>(response.body, "metas")
+    internal data class CatalogPageResult(
+        val items: List<Meta>,
+        val failed: Boolean,
+    )
+
+    suspend fun catalog(
+        addon: AddonConfig,
+        type: String,
+        catalogId: String,
+        extra: String?,
+        timeoutSec: Int? = addon.timeoutSec,
+        retryOnce: Boolean = false,
+    ): List<Meta> = catalogWithFetcher(addon, type, catalogId, extra) { url ->
+        fetch(url, timeoutSec, retryOnce)
+    }
+
+    internal suspend fun catalogDetailed(
+        addon: AddonConfig,
+        type: String,
+        catalogId: String,
+        extra: String?,
+        timeoutSec: Int? = addon.timeoutSec,
+        retryOnce: Boolean = false,
+    ): CatalogPageResult = catalogDetailedWithFetcher(addon, type, catalogId, extra) { url ->
+        fetch(url, timeoutSec, retryOnce)
+    }
+
+    internal suspend fun catalogWithFetcher(
+        addon: AddonConfig,
+        type: String,
+        catalogId: String,
+        extra: String?,
+        fetcher: suspend (String) -> FetchResult,
+    ): List<Meta> = catalogDetailedWithFetcher(addon, type, catalogId, extra, fetcher).items
+
+    internal suspend fun catalogDetailedWithFetcher(
+        addon: AddonConfig,
+        type: String,
+        catalogId: String,
+        extra: String?,
+        fetcher: suspend (String) -> FetchResult,
+    ): CatalogPageResult {
+        val key = StremioResponseCache.key(addon, "catalog", type, catalogId, extra)
+        StremioResponseCache.getCatalog(key)?.let { return CatalogPageResult(it, failed = false) }
+        val breakerKey = AddonCircuitBreaker.key(addon, "catalog")
+        var fetchFailed = false
+        val items = StremioResponseCache.singleFlightCatalog(key) {
+            StremioResponseCache.getCatalog(key)?.let { return@singleFlightCatalog it }
+            if (!AddonCircuitBreaker.tryAcquire(breakerKey)) {
+                fetchFailed = true
+                return@singleFlightCatalog emptyList()
+            }
+            var recordedOutcome = false
+            try {
+                val response = fetcher(Urls.resource(addon.url, "catalog", type, catalogId, extra))
+                AddonCircuitBreaker.recordOutcome(breakerKey, response.status, response.httpCode)
+                recordedOutcome = true
+                val parsed = if (response.body == null) {
+                    ArrayParseResult<Meta>(emptyList(), response.status)
+                } else {
+                    Json.parseArrayDetailed<Meta>(response.body, "metas")
+                }
+                if (response.status == "RECEIVED" && parsed.status in CACHEABLE_PARSE_STATUSES) {
+                    StremioResponseCache.putCatalog(key, parsed.items)
+                } else if (response.status != "RECEIVED" && response.status != "EMPTY_BODY") {
+                    fetchFailed = true
+                }
+                parsed.items
+            } finally {
+                if (!recordedOutcome) AddonCircuitBreaker.releaseProbe(breakerKey)
+            }
+        }
+        return CatalogPageResult(items, failed = fetchFailed && items.isEmpty() && StremioResponseCache.getCatalog(key) == null)
     }
 
     private val CACHEABLE_PARSE_STATUSES = setOf("OK", "PARTIAL", "EMPTY")
 
-    suspend fun meta(addon: AddonConfig, type: String, id: String, timeoutSec: Int? = addon.timeoutSec, retryOnce: Boolean = false): Meta? {
+    suspend fun meta(
+        addon: AddonConfig,
+        type: String,
+        id: String,
+        timeoutSec: Int? = addon.timeoutSec,
+        retryOnce: Boolean = false,
+    ): Meta? = metaWithFetcher(addon, type, id) { url ->
+        fetch(url, timeoutSec, retryOnce)
+    }
+
+    internal suspend fun metaWithFetcher(
+        addon: AddonConfig,
+        type: String,
+        id: String,
+        fetcher: suspend (String) -> FetchResult,
+    ): Meta? {
         val key = StremioResponseCache.key(addon, "meta", type, id)
         StremioResponseCache.getMeta(key)?.let { return it }
+        val breakerKey = AddonCircuitBreaker.key(addon, "meta")
         return StremioResponseCache.singleFlightMeta(key) {
             StremioResponseCache.getMeta(key)?.let { return@singleFlightMeta it }
-            val response = fetch(Urls.resource(addon.url, "meta", type, id), timeoutSec, retryOnce)
-            val parsed = Json.parse<MetaResponse>(response.body)?.meta
-            if (response.status == "RECEIVED" && parsed != null && (!parsed.name.isNullOrBlank() || !parsed.videos.isNullOrEmpty())) {
-                StremioResponseCache.putMeta(key, parsed)
+            if (!AddonCircuitBreaker.tryAcquire(breakerKey)) return@singleFlightMeta null
+            var recordedOutcome = false
+            try {
+                val response = fetcher(Urls.resource(addon.url, "meta", type, id))
+                AddonCircuitBreaker.recordOutcome(breakerKey, response.status, response.httpCode)
+                recordedOutcome = true
+                val parsed = Json.parse<MetaResponse>(response.body)?.meta
+                if (response.status == "RECEIVED" && parsed != null && (!parsed.name.isNullOrBlank() || !parsed.videos.isNullOrEmpty())) {
+                    StremioResponseCache.putMeta(key, parsed)
+                }
+                parsed
+            } finally {
+                if (!recordedOutcome) AddonCircuitBreaker.releaseProbe(breakerKey)
             }
-            parsed
         }
     }
 
@@ -113,37 +219,77 @@ object StremioClient {
         queueWaitMs: Long = 0L,
         timeoutSec: Int? = addon.timeoutSec,
         retryOnce: Boolean = false,
+        bypassCache: Boolean = false,
+    ): List<RawStream> = streamsWithFetcher(
+        addon, type, id, diagnosticRunId, queueWaitMs, bypassCache,
+    ) { url -> fetch(url, timeoutSec, retryOnce) }
+
+    internal suspend fun streamsWithFetcher(
+        addon: AddonConfig,
+        type: String,
+        id: String,
+        diagnosticRunId: Long? = null,
+        queueWaitMs: Long = 0L,
+        bypassCache: Boolean = false,
+        fetcher: suspend (String) -> FetchResult,
     ): List<RawStream> {
         val key = StremioResponseCache.key(addon, "stream", type, id)
-        val cached = StremioResponseCache.getStreams(key)
-        if (cached != null) {
-            if (diagnosticRunId != null) {
-                StreamDiagnostics.markFirstStreamRequestCompleted(diagnosticRunId)
+        if (!bypassCache) {
+            val cached = StremioResponseCache.getStreams(key)
+            if (cached != null) {
+                if (diagnosticRunId != null) {
+                    StreamDiagnostics.markFirstStreamRequestCompleted(diagnosticRunId)
+                }
+                StreamDiagnostics.record(
+                    diagnosticRunId, addon.name, "Streams",
+                    0L, "CACHED", cached.items.size,
+                    queueWaitMs = queueWaitMs,
+                )
+                return cached.items
             }
-            StreamDiagnostics.record(
-                diagnosticRunId, addon.name, "Streams",
-                0L, "CACHED", cached.items.size,
-                queueWaitMs = queueWaitMs,
-            )
-            return cached.items
         }
 
+        val breakerKey = AddonCircuitBreaker.key(addon, "stream")
         val started = System.nanoTime()
         var responseStatus: String? = null
         var httpCode: Int? = null
         var errorType: String? = null
-        val parsed = StremioResponseCache.singleFlightStreams(key) {
-            StremioResponseCache.getStreams(key)?.let { return@singleFlightStreams it }
-            val response = fetch(Urls.resource(addon.url, "stream", type, id), timeoutSec, retryOnce)
-            responseStatus = response.status
-            httpCode = response.httpCode
-            errorType = response.errorType
-            val result = if (response.body == null) ArrayParseResult<RawStream>(emptyList(), response.status)
-                else Json.parseArrayDetailed<RawStream>(response.body, "streams")
-            if (response.status == "RECEIVED" && result.status in CACHEABLE_PARSE_STATUSES) {
-                StremioResponseCache.putStreams(key, result)
+        val fetchBlock: suspend () -> ArrayParseResult<RawStream> = {
+            if (!bypassCache && !AddonCircuitBreaker.tryAcquire(breakerKey)) {
+                ArrayParseResult(emptyList(), "CIRCUIT_OPEN")
+            } else {
+                var recordedOutcome = false
+                try {
+                    val response = fetcher(Urls.resource(addon.url, "stream", type, id))
+                    AddonCircuitBreaker.recordOutcome(breakerKey, response.status, response.httpCode)
+                    recordedOutcome = true
+                    responseStatus = response.status
+                    httpCode = response.httpCode
+                    errorType = response.errorType
+                    val result = if (response.body == null) ArrayParseResult<RawStream>(emptyList(), response.status)
+                    else Json.parseArrayDetailed<RawStream>(response.body, "streams")
+                    if (response.status == "RECEIVED" && result.status in CACHEABLE_PARSE_STATUSES) {
+                        StremioResponseCache.putStreams(key, result)
+                    }
+                    result
+                } finally {
+                    if (!recordedOutcome) AddonCircuitBreaker.releaseProbe(breakerKey)
+                }
             }
-            result
+        }
+        val parsed = if (bypassCache) {
+            fetchBlock()
+        } else {
+            StremioResponseCache.singleFlightStreams(key) {
+                StremioResponseCache.getStreams(key)?.let { return@singleFlightStreams it }
+                fetchBlock()
+            }
+        }
+        val resolvedStatus = when {
+            responseStatus != null -> parsed.status
+            parsed.status == "CIRCUIT_OPEN" -> "CIRCUIT_OPEN"
+            parsed.status !in CACHEABLE_PARSE_STATUSES && StremioResponseCache.getStreams(key) == null -> parsed.status
+            else -> "CACHED"
         }
         if (diagnosticRunId != null) {
             StreamDiagnostics.markFirstStreamRequestCompleted(diagnosticRunId)
@@ -151,7 +297,7 @@ object StremioClient {
         StreamDiagnostics.record(
             diagnosticRunId, addon.name, "Streams",
             (System.nanoTime() - started) / 1_000_000L,
-            if (responseStatus == null) "CACHED" else parsed.status,
+            resolvedStatus,
             parsed.items.size,
             queueWaitMs = queueWaitMs,
             httpCode = httpCode,
@@ -168,17 +314,74 @@ object StremioClient {
         queueWaitMs: Long = 0L,
         timeoutSec: Int? = addon.timeoutSec,
         retryOnce: Boolean = false,
+    ): List<RawSubtitle> = subtitlesWithFetcher(addon, type, id, diagnosticRunId, queueWaitMs) { url ->
+        fetch(url, timeoutSec, retryOnce)
+    }
+
+    internal suspend fun subtitlesWithFetcher(
+        addon: AddonConfig,
+        type: String,
+        id: String,
+        diagnosticRunId: Long? = null,
+        queueWaitMs: Long = 0L,
+        fetcher: suspend (String) -> FetchResult,
     ): List<RawSubtitle> {
+        val key = StremioResponseCache.key(addon, "subtitles", type, id)
+        val cached = StremioResponseCache.getSubtitles(key)
+        if (cached != null) {
+            StreamDiagnostics.record(
+                diagnosticRunId, addon.name, "Subtitles",
+                0L, "CACHED", cached.items.size,
+                queueWaitMs = queueWaitMs,
+            )
+            return cached.items
+        }
+
+        val breakerKey = AddonCircuitBreaker.key(addon, "subtitles")
         val started = System.nanoTime()
-        val response = fetch(Urls.resource(addon.url, "subtitles", type, id), timeoutSec, retryOnce)
-        val parsed = if (response.body == null) ArrayParseResult<RawSubtitle>(emptyList(), response.status)
-            else Json.parseArrayDetailed<RawSubtitle>(response.body, "subtitles")
+        var responseStatus: String? = null
+        var httpCode: Int? = null
+        var errorType: String? = null
+        val parsed = StremioResponseCache.singleFlightSubtitles(key) {
+            StremioResponseCache.getSubtitles(key)?.let { return@singleFlightSubtitles it }
+            if (!AddonCircuitBreaker.tryAcquire(breakerKey)) {
+                return@singleFlightSubtitles ArrayParseResult(emptyList(), "CIRCUIT_OPEN")
+            }
+            var recordedOutcome = false
+            try {
+                val response = fetcher(Urls.resource(addon.url, "subtitles", type, id))
+                AddonCircuitBreaker.recordOutcome(breakerKey, response.status, response.httpCode)
+                recordedOutcome = true
+                responseStatus = response.status
+                httpCode = response.httpCode
+                errorType = response.errorType
+                val result = if (response.body == null) {
+                    ArrayParseResult<RawSubtitle>(emptyList(), response.status)
+                } else {
+                    Json.parseArrayDetailed<RawSubtitle>(response.body, "subtitles")
+                }
+                if (response.status == "RECEIVED" && result.status in CACHEABLE_PARSE_STATUSES) {
+                    StremioResponseCache.putSubtitles(key, result)
+                }
+                result
+            } finally {
+                if (!recordedOutcome) AddonCircuitBreaker.releaseProbe(breakerKey)
+            }
+        }
+        val resolvedStatus = when {
+            responseStatus != null -> parsed.status
+            parsed.status == "CIRCUIT_OPEN" -> "CIRCUIT_OPEN"
+            parsed.status !in CACHEABLE_PARSE_STATUSES && StremioResponseCache.getSubtitles(key) == null -> parsed.status
+            else -> "CACHED"
+        }
         StreamDiagnostics.record(
             diagnosticRunId, addon.name, "Subtitles",
-            (System.nanoTime() - started) / 1_000_000L, parsed.status, parsed.items.size,
+            (System.nanoTime() - started) / 1_000_000L,
+            resolvedStatus,
+            parsed.items.size,
             queueWaitMs = queueWaitMs,
-            httpCode = response.httpCode,
-            errorType = response.errorType,
+            httpCode = httpCode,
+            errorType = errorType,
         )
         return parsed.items
     }

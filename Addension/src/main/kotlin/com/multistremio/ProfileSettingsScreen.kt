@@ -126,19 +126,29 @@ internal object ProfileSettingsScreen {
             show(ctx)
             return
         }
-        prompt(ctx, "Save current as profile", "Choose a name for this settings snapshot.", "", false, onCancel = { show(ctx) }) { raw ->
-            val name = raw.trim().take(32)
-            when {
-                name.isBlank() -> toast(ctx, "Enter a profile name.")
-                settings.profiles.keys.any { it.equals(name, ignoreCase = true) } -> toast(ctx, "A profile with that name already exists.")
-                else -> {
-                    Config.update {
-                        profiles[name] = profileSnapshot()
-                        activeProfile = name
-                    }
-                    toast(ctx, "Saved $name profile.")
+        prompt(
+            ctx,
+            "Save current as profile",
+            "Choose a name for this settings snapshot.",
+            "",
+            false,
+            onCancel = { show(ctx) },
+            validate = { raw ->
+                val name = raw.trim().take(32)
+                when {
+                    name.isBlank() -> "Enter a profile name."
+                    settings.profiles.keys.any { it.equals(name, ignoreCase = true) } ->
+                        "A profile with that name already exists."
+                    else -> null
                 }
+            },
+        ) { raw ->
+            val name = raw.trim().take(32)
+            Config.update {
+                profiles[name] = profileSnapshot()
+                activeProfile = name
             }
+            toast(ctx, "Saved $name profile.")
             show(ctx)
         }
     }
@@ -178,6 +188,7 @@ internal object ProfileSettingsScreen {
                     designPreset = "COMPACT",
                 )
                 starter.detailedLabels = true
+                starter.filterPreset = "CUSTOM"
             }
             profiles[name] = starter
             applyProfile(starter)
@@ -194,13 +205,25 @@ internal object ProfileSettingsScreen {
             show(ctx)
             return
         }
-        prompt(ctx, "Rename profile", null, oldName, false, onCancel = { show(ctx) }) { raw ->
+        prompt(
+            ctx,
+            "Rename profile",
+            null,
+            oldName,
+            false,
+            onCancel = { show(ctx) },
+            validate = { raw ->
+                val newName = raw.trim().take(32)
+                when {
+                    newName.isBlank() -> "Enter a profile name."
+                    newName != oldName && settings.profiles.keys.any { it.equals(newName, ignoreCase = true) } ->
+                        "A profile with that name already exists."
+                    else -> null
+                }
+            },
+        ) { raw ->
             val newName = raw.trim().take(32)
-            if (newName.isBlank()) {
-                toast(ctx, "Enter a profile name.")
-            } else if (newName != oldName && settings.profiles.keys.any { it.equals(newName, ignoreCase = true) }) {
-                toast(ctx, "A profile with that name already exists.")
-            } else if (newName != oldName) {
+            if (newName != oldName) {
                 Config.update {
                     val value = profiles.remove(oldName)
                     if (value != null) profiles[newName] = value

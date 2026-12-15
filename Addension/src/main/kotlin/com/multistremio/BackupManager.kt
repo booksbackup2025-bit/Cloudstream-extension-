@@ -102,24 +102,42 @@ object AutomaticBackupHistory {
 class AutomaticBackupStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("multistremio_auto_backups", MODE_PRIVATE)
 
-    fun list(): List<AutomaticBackupEntry> {
-        val json = preferences.getString(KEY, null) ?: return emptyList()
-        return runCatching {
+    fun list(): List<AutomaticBackupEntry> = synchronized(cacheLock) {
+        val json = preferences.getString(KEY, null) ?: return@synchronized emptyList()
+        if (cachedPrefs === preferences && cachedRawJson == json) {
+            return@synchronized cachedEntries
+        }
+        val parsed = runCatching {
             Json.mapper.readValue(json, object : TypeReference<List<AutomaticBackupEntry>>() {})
         }.getOrDefault(emptyList())
+        cachedPrefs = preferences
+        cachedRawJson = json
+        cachedEntries = parsed
+        parsed
     }
 
-    fun create(reason: String, settings: Settings): AutomaticBackupEntry? = runCatching {
-        val entry = AutomaticBackupEntry(
-            createdAt = System.currentTimeMillis(),
-            reason = reason.take(80),
-            payload = SettingsBackupManager.export(settings, includeAddonUrls = true),
-        )
-        preferences.edit().putString(KEY, Json.toJson(AutomaticBackupHistory.append(list(), entry))).apply()
-        entry
-    }.getOrNull()
+    fun create(reason: String, settings: Settings): AutomaticBackupEntry? = synchronized(cacheLock) {
+        runCatching {
+            val entry = AutomaticBackupEntry(
+                createdAt = System.currentTimeMillis(),
+                reason = reason.take(80),
+                payload = SettingsBackupManager.export(settings, includeAddonUrls = true),
+            )
+            val updated = AutomaticBackupHistory.append(list(), entry)
+            val encoded = Json.toJson(updated)
+            preferences.edit().putString(KEY, encoded).apply()
+            cachedPrefs = preferences
+            cachedRawJson = encoded
+            cachedEntries = updated
+            entry
+        }.getOrNull()
+    }
 
     companion object {
         private const val KEY = "snapshots"
+        private val cacheLock = Any()
+        private var cachedPrefs: android.content.SharedPreferences? = null
+        private var cachedRawJson: String? = null
+        private var cachedEntries: List<AutomaticBackupEntry> = emptyList()
     }
 }

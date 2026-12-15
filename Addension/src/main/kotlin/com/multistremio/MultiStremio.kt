@@ -14,10 +14,13 @@ import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -25,6 +28,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val FIRST_BATCH_GRACE_MS = 250L
 private const val FIRST_BATCH_MAX_WAIT_MS = 1_200L
 private const val SUBTITLE_POST_STREAM_WAIT_CAP_MS = 2_500L
+private const val SINGLE_EXTRACTOR_TIMEOUT_MS = 8_000L
+private const val EXTRACTOR_POST_STREAM_WAIT_CAP_MS = 4_000L
 private val YEAR_REGEX = Regex("""\d{4}""")
 
 /** Use a fresh request gate for independent fan-outs such as search and metadata fallback. */
@@ -134,28 +139,37 @@ class MultiStremio : MainAPI() {
             skipOffsets.remove(key)
             Config.removeCatalogOffset(key)
         }
-        // Recover offsets persisted before an Android background process kill so deep scrolling survives restarts.
+        // Recover offsets and last page fingerprints persisted before a process kill so deep
+        // scrolling resumes cleanly and still stops if an addon repeats page items.
         val skip = if (page <= 1) 0 else (
             skipOffsets.get(key)
-                ?: Config.loadCatalogOffset(key)?.also { skipOffsets.put(key, it) }
+                ?: Config.loadCatalogOffsetEntry(key)?.also { (offset, fp) -> skipOffsets.put(key, offset, fp) }?.first
                 ?: return newHomePageResponse(request, emptyList(), false)
         )
-        val metas = StremioClient.catalog(
+        val previousFingerprint = if (skip > 0) skipOffsets.getFingerprint(key) else null
+        val catalogResult = StremioClient.catalogDetailed(
             addon, type, catalogId, if (skip > 0) "skip=$skip" else null,
             timeoutSec = addon.timeoutSec ?: settings.timeoutSec,
             retryOnce = settings.retryFailedAddonOnce,
         )
-        val hasNext = supportsSkip && metas.isNotEmpty()
+        if (catalogResult.failed && skip > 0) {
+            // Preserve the existing offset so transient failures on a deep page don't wipe scroll state.
+            return newHomePageResponse(request, emptyList(), false)
+        }
+        val metas = catalogResult.items
+        val currentFingerprint = CatalogOffsetCache.fingerprint(metas)
+        val repeatedPage = skip > 0 && previousFingerprint != null && currentFingerprint == previousFingerprint
+        val hasNext = supportsSkip && metas.isNotEmpty() && !repeatedPage
         if (hasNext) {
             val nextSkip = skip + metas.size
-            skipOffsets.put(key, nextSkip)
-            Config.saveCatalogOffset(key, nextSkip)
+            skipOffsets.put(key, nextSkip, currentFingerprint)
+            Config.saveCatalogOffset(key, nextSkip, currentFingerprint)
         } else {
             skipOffsets.remove(key)
             Config.removeCatalogOffset(key)
         }
 
-        val items = metas.mapNotNull { it.toSearchResponse(addon.id, type) }
+        val items = if (repeatedPage) emptyList() else metas.mapNotNull { it.toSearchResponse(addon.id, type) }
         return newHomePageResponse(request, items, hasNext)
     }
 
@@ -182,13 +196,13 @@ class MultiStremio : MainAPI() {
         }
         if (jobs.isEmpty()) return emptyList()
 
-        val results = jobs.boundedAmap(settings.maxParallelAddonRequests) { (addon, type, id) ->
+        val results = SearchFanout.collect(jobs, settings.maxParallelAddonRequests) { (addon, type, id) ->
             StremioClient.catalog(
                 addon, type, id, "search=$q", timeoutSec = addon.timeoutSec ?: settings.timeoutSec,
                 retryOnce = settings.retryFailedAddonOnce,
             ).map { Triple(addon.id, type, it) }
         }
-        return SearchMetaDeduplication.unique(results.flatten())
+        return SearchMetaDeduplication.unique(results)
             .mapNotNull { (addonId, fallbackType, meta) ->
                 meta.toSearchResponse(addonId, fallbackType)
             }
@@ -332,7 +346,9 @@ class MultiStremio : MainAPI() {
 
             val allParsed = ArrayList<ParsedStream>()
             val allPlayable = ArrayList<ParsedStream>()
-            val externalCandidates = ArrayList<ParsedStream>()
+            val extractorJobs = ArrayList<Job>()
+            val extractorLimiter = Semaphore(minOf(4, settings.maxParallelAddonRequests.coerceAtLeast(1)))
+            val defaultAddonRule = AddonFilterRule()
             val addonLimits = settings.addonLimits()
             val addonFilterRules = settings.addonFilterRules()
             val universalPrepared = StreamFilter.PreparedFilter(settings.filter)
@@ -351,6 +367,7 @@ class MultiStremio : MainAPI() {
             val emissionTracker = StreamEmissionTracker(settings.filter, addonLimits, addonFilterRules)
             val wantedSubs = settings.subtitleLanguages.map { subtitleKey(it) }.toSet()
             val sentSubs = HashSet<String>()
+            val fallbackSubs = LinkedHashMap<String, String>()
             val callbackLock = Any()
             var emitted = false
             var emittedLinks = 0
@@ -358,6 +375,13 @@ class MultiStremio : MainAPI() {
             var firstBatchEmitted = false
             var firstPlayableDeadlineNanos: Long? = null
             val subtitleStartGate = SubtitleRequestStartGate()
+
+            val safeSubtitleCallback: (SubtitleFile) -> Unit = { sub ->
+                synchronized(callbackLock) { subtitleCallback(sub) }
+            }
+            val safeLinkCallback: (ExtractorLink) -> Unit = { link ->
+                synchronized(callbackLock) { callback(link) }
+            }
 
             // Start subtitle lookups only after a playable callback has been sent. When no link
             // exists, subtitle tracks cannot be used and should not delay the no-results response.
@@ -388,6 +412,58 @@ class MultiStremio : MainAPI() {
                 }
             }
 
+            fun launchExternalBatch(candidates: List<ParsedStream>) {
+                if (candidates.isEmpty()) return
+                val targets = candidates.sortedBy { it.addonIndex }.mapNotNull { stream ->
+                    val yt = stream.raw.ytId
+                    val external = stream.raw.externalUrl
+                    val hasPrimaryTarget = !stream.raw.url.isNullOrBlank() || !stream.raw.infoHash.isNullOrBlank()
+                    val target = when {
+                        hasPrimaryTarget -> null
+                        !yt.isNullOrBlank() -> "https://www.youtube.com/watch?v=$yt"
+                        !external.isNullOrBlank() -> external
+                        else -> null
+                    } ?: return@mapNotNull null
+                    val rule = addonFilterRules[stream.addonIndex] ?: defaultAddonRule
+                    if (!StreamFilter.passes(stream, universalPrepared, rule, preparedAddonFilters[stream.addonIndex])) {
+                        return@mapNotNull null
+                    }
+                    if (!emissionTracker.tryTakeExternal(stream)) return@mapNotNull null
+                    target
+                }
+                val extractorTimeoutMs = minOf(
+                    settings.timeoutSec.coerceIn(5, 180) * 1_000L,
+                    SINGLE_EXTRACTOR_TIMEOUT_MS,
+                )
+                for (target in targets) {
+                    extractorJobs += launch {
+                        val singleStarted = System.nanoTime()
+                        val extractorLoaded = try {
+                            extractorLimiter.withPermit {
+                                withTimeoutOrNull(extractorTimeoutMs) {
+                                    loadExtractor(target, safeSubtitleCallback, safeLinkCallback)
+                                } ?: false
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            false
+                        }
+                        StreamDiagnostics.recordStage(
+                            diagnosticRunId, "extractors",
+                            (System.nanoTime() - singleStarted) / 1_000_000L,
+                        )
+                        if (extractorLoaded) {
+                            synchronized(callbackLock) {
+                                emitted = true
+                                emittedLinks++
+                                startSubtitleRequestsIfReady()
+                            }
+                        }
+                    }
+                }
+            }
+
             suspend fun emitAvailablePlayable(reserveForPending: Boolean = true) {
                 val pipelineStarted = System.nanoTime()
                 val pendingAddons = (streamJobs.size - completedAddons).coerceAtLeast(0)
@@ -403,11 +479,14 @@ class MultiStremio : MainAPI() {
                 val emissionStarted = System.nanoTime()
                 for (stream in newLinks) {
                     emitStream(
-                        stream, settings, sentSubs, wantedSubs, subtitleCallback, callback, diagnosticRunId,
+                        stream, settings, sentSubs, fallbackSubs, wantedSubs, callbackLock,
+                        subtitleCallback, callback, diagnosticRunId,
                     )
-                    emitted = true
-                    emittedLinks++
-                    startSubtitleRequestsIfReady()
+                    synchronized(callbackLock) {
+                        emitted = true
+                        emittedLinks++
+                        startSubtitleRequestsIfReady()
+                    }
                 }
                 StreamDiagnostics.recordStage(
                     diagnosticRunId, "emission",
@@ -416,8 +495,8 @@ class MultiStremio : MainAPI() {
             }
 
             // Collect addon results until the first playable result arrives. Then gather a
-            // short 400 ms grace batch, capped at 1.8 s from loadLinks entry, so nearby fast
-            // addons can contribute before the initial sort without waiting for slow endpoints.
+            // short grace batch so nearby fast addons can contribute before the initial sort
+            // without waiting for slow endpoints.
             while (completedAddons < streamJobs.size) {
                 var timedOut = false
                 val result = if (!firstBatchEmitted && firstPlayableDeadlineNanos != null) {
@@ -440,14 +519,18 @@ class MultiStremio : MainAPI() {
                     completedAddons++
                     allParsed.addAll(result)
                     val batchPlayable = ArrayList<ParsedStream>()
+                    val batchExternal = ArrayList<ParsedStream>()
                     for (stream in result) {
                         if (stream.isDirect || stream.isMagnet) {
                             allPlayable += stream
                             batchPlayable += stream
                         } else if (!stream.raw.ytId.isNullOrBlank() || !stream.raw.externalUrl.isNullOrBlank()) {
-                            externalCandidates += stream
+                            batchExternal += stream
                         }
                     }
+                    // Resolve YouTube/external targets immediately as addons finish so slow
+                    // trailing stream addons do not block external extractors.
+                    if (batchExternal.isNotEmpty()) launchExternalBatch(batchExternal)
                     val batchHasPlayable = batchPlayable.isNotEmpty()
                     if (batchHasPlayable) {
                         val ingestStarted = System.nanoTime()
@@ -474,10 +557,11 @@ class MultiStremio : MainAPI() {
                     firstPlayableDeadlineNanos != null &&
                     (timedOut || completedAddons >= streamJobs.size)
                 ) {
-                    val beforeFirstBatch = emittedLinks
+                    val beforeFirstBatch = synchronized(callbackLock) { emittedLinks }
                     emitAvailablePlayable()
+                    val afterFirstBatch = synchronized(callbackLock) { emittedLinks }
                     StreamDiagnostics.markFirstBatchLinks(
-                        diagnosticRunId, emittedLinks - beforeFirstBatch,
+                        diagnosticRunId, afterFirstBatch - beforeFirstBatch,
                     )
                     firstBatchEmitted = true
                 } else if (firstBatchEmitted && result != null) {
@@ -489,70 +573,24 @@ class MultiStremio : MainAPI() {
             // A lookup with no playable results, or no eligible stream addons, still records
             // completion. Ensure all children have returned and flush any reserved global slots.
             streamJobs.forEach { it.await() }
-            val beforeFinalFlush = emittedLinks
+            val beforeFinalFlush = synchronized(callbackLock) { emittedLinks }
             emitAvailablePlayable(reserveForPending = false)
             if (!firstBatchEmitted) {
+                val afterFinalFlush = synchronized(callbackLock) { emittedLinks }
                 StreamDiagnostics.markFirstBatchLinks(
-                    diagnosticRunId, emittedLinks - beforeFinalFlush,
+                    diagnosticRunId, afterFinalFlush - beforeFinalFlush,
                 )
             }
-            // No fallback subtitle lookup here: if no direct/magnet callback was emitted,
-            // there is no playable video for addon subtitle tracks to accompany.
             val keptAfterFilters = emissionTracker.emittedCount
 
-            // External/YouTube-only entries cannot enter the playable pipeline, but still respect
-            // per-addon filtering and result limits before handing off to extractors concurrently.
-            val extractorStarted = System.nanoTime()
-            val defaultAddonRule = AddonFilterRule()
-            val externalTargets = externalCandidates.sortedBy { it.addonIndex }.mapNotNull { stream ->
-                val yt = stream.raw.ytId
-                val external = stream.raw.externalUrl
-                // Prefer direct URL or magnet when a malformed addon supplies multiple target fields.
-                val hasPrimaryTarget = !stream.raw.url.isNullOrBlank() || !stream.raw.infoHash.isNullOrBlank()
-                val target = when {
-                    hasPrimaryTarget -> null
-                    !yt.isNullOrBlank() -> "https://www.youtube.com/watch?v=$yt"
-                    !external.isNullOrBlank() -> external
-                    else -> null
-                } ?: return@mapNotNull null
-                val rule = addonFilterRules[stream.addonIndex] ?: defaultAddonRule
-                if (!StreamFilter.passes(stream, universalPrepared, rule, preparedAddonFilters[stream.addonIndex])) {
-                    return@mapNotNull null
-                }
-                if (!emissionTracker.tryTakeExternal(stream)) return@mapNotNull null
-                target
+            if (extractorJobs.isNotEmpty()) {
+                val extractorWaitCapMs = minOf(
+                    settings.timeoutSec.coerceIn(5, 180) * 1_000L,
+                    EXTRACTOR_POST_STREAM_WAIT_CAP_MS,
+                )
+                withTimeoutOrNull(extractorWaitCapMs) { extractorJobs.joinAll() }
+                    ?: extractorJobs.forEach { it.cancel() }
             }
-            if (externalTargets.isNotEmpty()) {
-                val safeSubtitleCallback: (SubtitleFile) -> Unit = { sub ->
-                    synchronized(callbackLock) { subtitleCallback(sub) }
-                }
-                val safeLinkCallback: (ExtractorLink) -> Unit = { link ->
-                    synchronized(callbackLock) { callback(link) }
-                }
-                externalTargets.boundedAmap(minOf(4, settings.maxParallelAddonRequests.coerceAtLeast(1))) { target ->
-                    val extractorLoaded = try {
-                        loadExtractor(target, safeSubtitleCallback, safeLinkCallback)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // A broken external target must not discard direct links or other addons' results.
-                        false
-                    }
-                    if (extractorLoaded) {
-                        synchronized(callbackLock) {
-                            emitted = true
-                            emittedLinks++
-                            // Extractor-only addons can still produce a playable link. Start subtitles
-                            // only after that link has actually been accepted by CloudStream.
-                            startSubtitleRequestsIfReady()
-                        }
-                    }
-                }
-            }
-            StreamDiagnostics.recordStage(
-                diagnosticRunId, "extractors",
-                (System.nanoTime() - extractorStarted) / 1_000_000L,
-            )
             // Includes external/YouTube extractor links as well as direct and magnet links.
             StreamDiagnostics.markAllPlayableLinksEmitted(diagnosticRunId)
 
@@ -575,24 +613,39 @@ class MultiStremio : MainAPI() {
             if (subtitlesWereRequested) {
                 StreamDiagnostics.markSubtitleCompletion(diagnosticRunId, subAddons.size)
             }
-            for (subtitle in subtitles) {
-                val url = subtitle.url?.takeIf { it.isNotBlank() } ?: continue
-                val code = subtitle.lang ?: "und"
-                if (wantedSubs.isNotEmpty() && subtitleKey(code) !in wantedSubs) continue
-                if (!sentSubs.add(url)) continue
-                subtitleCallback(newSubtitleFile(subtitleName(code), url))
+            synchronized(callbackLock) {
+                for (subtitle in subtitles) {
+                    val url = subtitle.url?.takeIf { it.isNotBlank() } ?: continue
+                    val code = subtitle.lang ?: "und"
+                    val label = subtitleName(code)
+                    if (wantedSubs.isNotEmpty() && subtitleKey(code) !in wantedSubs) {
+                        fallbackSubs.putIfAbsent(url, label)
+                        continue
+                    }
+                    if (!sentSubs.add(url)) continue
+                    subtitleCallback(newSubtitleFile(label, url))
+                }
+                if (wantedSubs.isNotEmpty() && sentSubs.isEmpty() && fallbackSubs.isNotEmpty()) {
+                    fallbackSubs.forEach { (url, label) ->
+                        if (sentSubs.add(url)) {
+                            subtitleCallback(newSubtitleFile(label, url))
+                        }
+                    }
+                }
             }
 
+            val finalEmittedLinks = synchronized(callbackLock) { emittedLinks }
+            val finalEmitted = synchronized(callbackLock) { emitted }
             StreamDiagnostics.finish(
                 diagnosticRunId,
                 rawStreams = allParsed.size,
                 addonSubtitles = subtitles.size,
                 playableCandidates = allPlayable.size,
                 keptAfterFilters = keptAfterFilters,
-                emittedLinks = emittedLinks,
+                emittedLinks = finalEmittedLinks,
                 filterCandidates = allPlayable,
             )
-            emitted
+            finalEmitted
         }
     }
 
@@ -600,7 +653,9 @@ class MultiStremio : MainAPI() {
         p: ParsedStream,
         settings: Settings,
         sentSubs: MutableSet<String>,
+        fallbackSubs: MutableMap<String, String>,
         wantedSubs: Set<String>,
+        callbackLock: Any,
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
         diagnosticRunId: Long,
@@ -614,13 +669,12 @@ class MultiStremio : MainAPI() {
 
         val url = p.raw.url
         if (!url.isNullOrBlank()) {
-            callback(
-                newExtractorLink(p.addonName, label, url) {
-                    this.quality = quality
-                    this.headers = headers
-                    this.referer = referer
-                },
-            )
+            val link = newExtractorLink(p.addonName, label, url) {
+                this.quality = quality
+                this.headers = headers
+                this.referer = referer
+            }
+            synchronized(callbackLock) { callback(link) }
         } else if (!p.raw.infoHash.isNullOrBlank()) {
             val magnet = Urls.magnet(
                 p.raw.infoHash,
@@ -628,20 +682,25 @@ class MultiStremio : MainAPI() {
                 p.raw.sources,
                 p.raw.fileIdx,
             )
-            callback(
-                newExtractorLink(p.addonName, label, magnet, ExtractorLinkType.MAGNET) {
-                    this.quality = quality
-                },
-            )
+            val link = newExtractorLink(p.addonName, label, magnet, ExtractorLinkType.MAGNET) {
+                this.quality = quality
+            }
+            synchronized(callbackLock) { callback(link) }
         }
         // Timestamp immediately after the playable callback, before any inline subtitle work.
         StreamDiagnostics.markFirstPlayableLink(diagnosticRunId)
-        for (s in p.raw.subtitles.orEmpty()) {
-            val su = s.url?.takeIf { it.isNotBlank() } ?: continue
-            val language = s.lang ?: "und"
-            if (wantedSubs.isNotEmpty() && subtitleKey(language) !in wantedSubs) continue
-            if (!sentSubs.add(su)) continue
-            subtitleCallback(newSubtitleFile(subtitleName(language), su))
+        synchronized(callbackLock) {
+            for (s in p.raw.subtitles.orEmpty()) {
+                val su = s.url?.takeIf { it.isNotBlank() } ?: continue
+                val language = s.lang ?: "und"
+                val subLabel = subtitleName(language)
+                if (wantedSubs.isNotEmpty() && subtitleKey(language) !in wantedSubs) {
+                    fallbackSubs.putIfAbsent(su, subLabel)
+                    continue
+                }
+                if (!sentSubs.add(su)) continue
+                subtitleCallback(newSubtitleFile(subLabel, su))
+            }
         }
     }
 

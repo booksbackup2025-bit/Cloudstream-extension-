@@ -178,16 +178,17 @@ internal object FormatterSettingsScreen {
                 ctx, colors, "Information to show", "Choose the details included in each link",
                 "${selectedFields.size} fields",
             ) {
+                val currentFields = Config.snapshot().streamFormat.fields.filter { it in validFields }.toSet()
                 multi(
                     ctx, "Information to display",
                     StreamFormatFields.all.map { "${it.title} — ${it.description}" },
-                    StreamFormatFields.all.map { it.id in selectedFields },
+                    StreamFormatFields.all.map { it.id in currentFields },
                     description = "Select the details to include. Empty values are skipped automatically.",
                     onCancel = { linkDesignPage(ctx) },
                 ) { chosen ->
                     val wanted = StreamFormatFields.all.filterIndexed { index, _ -> chosen.getOrElse(index) { false } }
                         .map { it.id }.toSet()
-                    val existingOrder = format.fields.filter { it in wanted }
+                    val existingOrder = Config.snapshot().streamFormat.fields.filter { it in wanted }
                     val newlySelected = StreamFormatFields.all.map { it.id }.filter { it in wanted && it !in existingOrder }
                     saveSettings(ctx) {
                         streamFormat.fields = (existingOrder + newlySelected).toMutableList()
@@ -196,6 +197,7 @@ internal object FormatterSettingsScreen {
                     }
                     updateValueRow(informationRow, "Information to show", "${wanted.size} fields")
                     refreshCustomPreview()
+                    linkDesignPage(ctx)
                 }
             }
             addCardRow(ctx, colors, card, informationRow)
@@ -375,7 +377,7 @@ internal object FormatterSettingsScreen {
 
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            minOf(dp(ctx, 460), dp(ctx, maxOf(120, orderedIds.size * 62))),
+            cappedMenuHeight(ctx, 460, maxOf(120, orderedIds.size * 62)),
         ))
         addFooter(ctx, root, "Save order", {
             val order = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String }

@@ -126,9 +126,16 @@ internal fun stringListPicker(
                 SettingsDialogHost.show(ctx, "string-picker:$title", root, onCancel)
             }) { raw ->
                 val value = raw.trim()
-                if (value.isNotEmpty() && currentOptions.none { it.value.equals(value, true) }) {
-                    currentOptions = currentOptions + StringListOption(value)
-                    selected.add(value)
+                if (value.isNotEmpty()) {
+                    val existing = currentOptions.firstOrNull { it.value.equals(value, true) }
+                    if (existing != null) {
+                        if (selected.none { it.equals(existing.value, true) }) {
+                            selected.add(existing.value)
+                        }
+                    } else {
+                        currentOptions = currentOptions + StringListOption(value)
+                        selected.add(value)
+                    }
                 }
                 refreshCount()
                 render(searchInput.text.toString())
@@ -166,7 +173,7 @@ internal fun stringListPicker(
     render()
     root.addView(scroll, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        minOf(dp(ctx, 370), dp(ctx, maxOf(100, currentOptions.size * 52))),
+        cappedMenuHeight(ctx, 370, maxOf(100, currentOptions.size * 52)),
     ))
     addFooter(ctx, root, "Save", {
         onSave(selected.toMutableList())
@@ -255,7 +262,7 @@ private fun reorderStringValues(
     ))
     root.addView(scroll, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        minOf(dp(ctx, 370), dp(ctx, maxOf(100, order.size * 58))),
+        cappedMenuHeight(ctx, 370, maxOf(100, order.size * 58)),
     ))
     addFooter(ctx, root, "Save order", {
         onSave((0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String })

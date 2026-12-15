@@ -191,6 +191,14 @@ data class SortSettings(
     var customOrder: MutableList<SortCriterionSetting> = SortCriteria.defaults(),
 )
 
+fun SortSettings.deepCopy(): SortSettings = copy(
+    preferKeywords = preferKeywords.toMutableList(),
+    preferLanguages = preferLanguages.toMutableList(),
+    preferCodecs = preferCodecs.toMutableList(),
+    preferAudio = preferAudio.toMutableList(),
+    customOrder = customOrder.map { it.copy() }.toMutableList(),
+)
+
 /**
  * Computes the insertion slot among the remaining (non-dragged) row centers.
  * The result is directly usable with LinearLayout.addView after removing the dragged row.
@@ -419,6 +427,7 @@ data class ProfileSnapshot(
     var streamFormat: StreamFormatSettings = StreamFormatSettings(),
     var fetchSubtitles: Boolean = true,
     var subtitleLanguages: MutableList<String> = mutableListOf(),
+    var filterPreset: String = "AUTO",
 )
 
 fun Settings.profileSnapshot(): ProfileSnapshot = ProfileSnapshot(
@@ -430,39 +439,37 @@ fun Settings.profileSnapshot(): ProfileSnapshot = ProfileSnapshot(
             addonFilter = addon.addonFilter.deepCopy(),
         )
     }.toMutableMap(),
-    sort = sort.copy(
-        preferKeywords = sort.preferKeywords.toMutableList(),
-        preferLanguages = sort.preferLanguages.toMutableList(),
-        preferCodecs = sort.preferCodecs.toMutableList(),
-        preferAudio = sort.preferAudio.toMutableList(),
-        customOrder = sort.customOrder.map { it.copy() }.toMutableList(),
-    ),
+    sort = sort.deepCopy(),
     detailedLabels = detailedLabels,
     streamFormat = streamFormat.copy(fields = streamFormat.fields.toMutableList()),
     fetchSubtitles = fetchSubtitles,
     subtitleLanguages = subtitleLanguages.toMutableList(),
+    filterPreset = filterPreset,
 )
 
 fun Settings.applyProfile(profile: ProfileSnapshot) {
     filter = profile.filter.deepCopy()
     addons.forEach { addon ->
-        profile.addonFilters[addon.id]?.let { saved ->
+        val saved = profile.addonFilters[addon.id]
+        if (saved != null) {
             addon.useUniversalFilter = saved.useUniversalFilter
             addon.useAddonFilter = saved.useAddonFilter
             addon.addonFilter = saved.addonFilter.deepCopy()
+        } else {
+            addon.useUniversalFilter = true
+            addon.useAddonFilter = false
+            addon.addonFilter = FilterSettings()
         }
     }
-    sort = sort.copy(
-        preferKeywords = profile.sort.preferKeywords.toMutableList(),
-        preferLanguages = profile.sort.preferLanguages.toMutableList(),
-        preferCodecs = profile.sort.preferCodecs.toMutableList(),
-        preferAudio = profile.sort.preferAudio.toMutableList(),
-        customOrder = profile.sort.customOrder.map { it.copy() }.toMutableList(),
-    )
+    sort = profile.sort.deepCopy()
     detailedLabels = profile.detailedLabels
     streamFormat = profile.streamFormat.copy(fields = profile.streamFormat.fields.toMutableList())
     fetchSubtitles = profile.fetchSubtitles
     subtitleLanguages = profile.subtitleLanguages.toMutableList()
+    filterPreset = when (val preset = profile.filterPreset.uppercase(Locale.ROOT)) {
+        "BALANCED", "BEST_QUALITY", "DATA_SAVER", "CUSTOM" -> preset
+        else -> if (filter == FilterSettings() && sort == SortSettings()) "BALANCED" else "CUSTOM"
+    }
 }
 
 data class Settings(
@@ -637,6 +644,9 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
             .distinctBy { it.first.lowercase(Locale.ROOT) }
             .take(10)
             .associate { (name, profile) ->
+                val normalizedProfilePreset = profile.filterPreset.uppercase(Locale.ROOT)
+                    .takeIf { it in setOf("BALANCED", "BEST_QUALITY", "DATA_SAVER", "CUSTOM") }
+                    ?: "AUTO"
                 val profileSettings = Settings(
                     filter = profile.filter,
                     sort = profile.sort,
@@ -644,8 +654,12 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
                     streamFormat = profile.streamFormat,
                     fetchSubtitles = profile.fetchSubtitles,
                     subtitleLanguages = profile.subtitleLanguages,
+                    filterPreset = if (normalizedProfilePreset == "AUTO") "BALANCED" else normalizedProfilePreset,
                 ).sanitizeSettings(includeProfiles = false)
                 val sanitizedSnapshot = profileSettings.profileSnapshot()
+                if (normalizedProfilePreset == "AUTO" && profile.filter == FilterSettings() && profile.sort == SortSettings()) {
+                    sanitizedSnapshot.filterPreset = "AUTO"
+                }
                 sanitizedSnapshot.addonFilters = profile.addonFilters
                     .filterKeys { it.isNotBlank() }
                     .mapValues { (_, entry) ->

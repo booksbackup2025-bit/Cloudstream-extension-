@@ -54,16 +54,16 @@ internal object SettingsSearchIndex {
                 icon = "filter",
             ) { FiltersSettingsScreen.showAddon(ctx, addon) }
         }
-        add("Add addon", "Sources", "add", listOf("manifest", "URL", "paste"), icon = "plus") {
+        add("Add addon", "Sources", "add", listOf("manifest", "URL", "paste"), seedQuery = false, icon = "plus") {
             AddonsSettingsScreen.show(ctx)
         }
-        add("Addon priority", "Sources", "priority", listOf("reorder", "drag"), icon = "sort") {
+        add("Addon priority", "Sources", "priority", listOf("reorder", "drag"), seedQuery = false, icon = "sort") {
             AddonsSettingsScreen.show(ctx)
         }
-        add("Homepage rows", "Sources", "", listOf("catalog", "visibility", "rename", "row title"), icon = "rows") {
+        add("Homepage rows", "Sources", "", listOf("catalog", "visibility", "rename", "row title"), seedQuery = false, icon = "rows") {
             CatalogRowsSettingsScreen.show(ctx)
         }
-        add("Rename homepage row", "Sources · Homepage rows", "", listOf("custom title", "row name"), icon = "edit") {
+        add("Rename homepage row", "Sources · Homepage rows", "", listOf("custom title", "row name"), seedQuery = false, icon = "edit") {
             CatalogRowsSettingsScreen.show(ctx)
         }
 
@@ -79,85 +79,85 @@ internal object SettingsSearchIndex {
                 CatalogRowsSettingsScreen.show(ctx)
             }
         }
-        add("Show addon name in row titles", "Behavior · Homepage", "row title", listOf("prefix", "suffix"), icon = "bolt") {
+        add("Show addon name in row titles", "Behavior · Homepage", "Addon name in row titles", listOf("prefix", "suffix"), icon = "bolt") {
             GeneralSettingsScreen.show(ctx)
         }
 
         val filters = listOf(
-            Triple("Quick filter preset", "preset", listOf("balanced", "best quality", "data saver")),
-            Triple("Allowed resolutions", "resolution", listOf("4K", "2160p", "1440p", "1080p", "720p")),
-            Triple("Hide CAM / telesync", "CAM", listOf("cinema recording", "telesync")),
-            Triple("Hide magnet links", "magnet", listOf("torrent")),
-            Triple("Hide uncached debrid links", "uncached", listOf("debrid", "premium")),
-            Triple("HEVC / x265", "HEVC", listOf("codec", "x265")),
-            Triple("HDR / Dolby Vision", "HDR", listOf("Dolby Vision", "DV")),
-            Triple("Minimum file size", "min", listOf("MB")),
-            Triple("Maximum file size", "max", listOf("GB")),
-            Triple("Strict file size", "strict size", listOf("unknown size", "file size")),
-            Triple("Minimum seeders", "seeders", listOf("torrent")),
-            Triple("Strict seeders", "strict seeders", listOf("unknown seeders", "torrent")),
-            Triple("Exclude keywords", "exclude", listOf("block", "keywords", "regex")),
-            Triple("Require keywords", "require", listOf("include", "keywords", "regex")),
-            Triple("Required languages", "language", listOf("audio language", "Bengali", "English")),
-            Triple("Strict language", "strict language", listOf("unknown language")),
-            Triple("Maximum results per addon", "per addon", listOf("limit")),
-            Triple("Maximum results total", "maximum", listOf("limit")),
-            Triple("Universal filter per addon", "", listOf("addon filter", "universal filter", "enable", "disable", "toggle", "per addon")),
+            Triple("Quick filter preset", "Quick preset", listOf("balanced", "best quality", "data saver")),
+            Triple("Allowed resolutions", "Allowed resolutions", listOf("4K", "2160p", "1440p", "1080p", "720p")),
+            Triple("Hide CAM / telesync", "Hide CAM / telesync", listOf("cinema recording", "telesync")),
+            Triple("Hide magnet links", "Hide magnet links", listOf("torrent")),
+            Triple("Hide uncached debrid links", "Hide uncached debrid", listOf("debrid", "premium")),
+            Triple("HEVC / x265", "HEVC / x265", listOf("codec", "x265")),
+            Triple("HDR / Dolby Vision", "HDR / Dolby Vision", listOf("Dolby Vision", "DV")),
+            Triple("Minimum file size", "Minimum file size", listOf("MB")),
+            Triple("Maximum file size", "Maximum file size", listOf("GB")),
+            Triple("Strict file size", "Strict file size", listOf("unknown size", "file size")),
+            Triple("Minimum seeders", "Minimum seeders", listOf("torrent")),
+            Triple("Strict seeders", "Strict seeders", listOf("unknown seeders", "torrent")),
+            Triple("Exclude keywords", "Exclude keywords", listOf("block", "keywords", "regex")),
+            Triple("Require keywords", "Require keywords", listOf("include", "keywords", "regex")),
+            Triple("Required languages", "Required languages", listOf("audio language", "Bengali", "English")),
+            Triple("Strict language", "Strict language", listOf("unknown language")),
+            Triple("Maximum results per addon", "Maximum results per addon", listOf("limit")),
+            Triple("Maximum results total", "Maximum results total", listOf("limit")),
+            Triple("Universal filter per addon", "Universal filter per addon", listOf("addon filter", "universal filter", "enable", "disable", "toggle", "per addon")),
         )
         filters.forEach { (title, query, keywords) ->
-            add(title, "Filters", query, keywords, seedQuery = false, icon = "filter") { FiltersSettingsScreen.show(ctx) }
+            add(title, "Filters", query, keywords, icon = "filter") { FiltersSettingsScreen.show(ctx) }
         }
 
         val sorting = listOf(
-            Triple("Sort order", "sort", listOf("quality", "seeders", "largest", "smallest")),
-            Triple("Cached links first", "cached", listOf("debrid", "premium")),
-            Triple("Prefer keywords", "keywords", listOf("priority", "regex")),
-            Triple("Prefer languages", "language", listOf("priority", "Bangla", "English")),
-            Triple("Prefer video codecs", "codec", listOf("HEVC", "AV1", "AVC")),
-            Triple("Prefer audio formats", "audio", listOf("Atmos", "TrueHD", "DTS-HD", "DD+", "AAC")),
-            Triple("Use Addension's order instead of CloudStream's quality sorting", "CloudStream quality", listOf("resolution", "override")),
+            Triple("Sort order", "Ordering mode", listOf("quality", "seeders", "largest", "smallest")),
+            Triple("Cached links first", "Cached debrid links first", listOf("debrid", "premium")),
+            Triple("Prefer keywords", "Prefer keywords", listOf("priority", "regex")),
+            Triple("Prefer languages", "Preferred languages", listOf("priority", "Bangla", "English")),
+            Triple("Prefer video codecs", "Preferred video codecs", listOf("HEVC", "AV1", "AVC")),
+            Triple("Prefer audio formats", "Preferred audio formats", listOf("Atmos", "TrueHD", "DTS-HD", "DD+", "AAC")),
+            Triple("Use Addension's order instead of CloudStream's quality sorting", "Use Addension's order", listOf("resolution", "override")),
         )
         sorting.forEach { (title, query, keywords) ->
             add(title, "Sorting", query, keywords, icon = "sort") { SortingSettingsScreen.show(ctx) }
         }
 
-        add("Request timeout", "Behavior · 5–180 seconds", "timeout", listOf("Fast 10s", "Normal 30s", "Patient 60s"), icon = "bolt") {
+        add("Request timeout", "Behavior · 5–180 seconds", "Addon timeout", listOf("Fast 10s", "Normal 30s", "Patient 60s"), icon = "bolt") {
             GeneralSettingsScreen.show(ctx)
         }
-        add("Link design", "Streams · Simple / Detailed / Custom", "link name", listOf("formatter", "labels", "custom layout", "simple", "detailed", "custom design", "detailed default names"), icon = "caption") {
+        add("Link design", "Streams · Simple / Detailed / Custom", "Link style", listOf("formatter", "labels", "custom layout", "simple", "detailed", "custom design", "detailed default names"), seedQuery = false, icon = "caption") {
             GeneralSettingsScreen.showLinkNameDesign(ctx)
         }
-        add("Profiles", "Streams · Active profile", "profile", listOf("home", "mobile data", "switch settings", "save snapshot"), icon = "profile") {
+        add("Profiles", "Streams · Active profile", "profile", listOf("home", "mobile data", "switch settings", "save snapshot"), seedQuery = false, icon = "profile") {
             ProfileSettingsScreen.show(ctx)
         }
-        add("Fetch subtitles", "Behavior · Subtitles", "subtitle", listOf("captions", "addons"), icon = "caption") {
+        add("Fetch subtitles", "Behavior · Subtitles", "Fetch subtitles", listOf("captions", "addons"), icon = "caption") {
             GeneralSettingsScreen.showSubtitles(ctx)
         }
-        add("Subtitle languages", "Behavior · Subtitles", "language", listOf("captions", "English", "Bengali"), icon = "caption") {
+        add("Subtitle languages", "Behavior · Subtitles", "Languages", listOf("captions", "English", "Bengali"), icon = "caption") {
             GeneralSettingsScreen.showSubtitles(ctx)
         }
-        add("Choose formatter fields", "Custom link design", "fields", listOf("quality", "source", "HDR", "codec"), icon = "caption") {
+        add("Choose formatter fields", "Custom link design", "Information to show", listOf("quality", "source", "HDR", "codec"), icon = "caption") {
             FormatterSettingsScreen.show(ctx)
         }
-        add("Reorder formatter fields", "Custom link design", "reorder", listOf("drag", "field order"), icon = "sort") {
+        add("Reorder formatter fields", "Custom link design", "Field order", listOf("drag", "field order"), icon = "sort") {
             FormatterSettingsScreen.show(ctx)
         }
-        add("Formatter separator", "Custom link design", "separator", listOf("dot", "bullet", "dash"), icon = "caption") {
+        add("Formatter separator", "Custom link design", "Separator", listOf("dot", "bullet", "dash"), icon = "caption") {
             FormatterSettingsScreen.show(ctx)
         }
-        add("Show full field names", "Custom link design", "names", listOf("labels"), icon = "caption") {
+        add("Show full field names", "Custom link design", "Show field names", listOf("labels"), icon = "caption") {
             FormatterSettingsScreen.show(ctx)
         }
-        add("Preview stream names", "Custom link design", "preview", listOf("example"), icon = "caption") {
+        add("Preview stream names", "Custom link design", "Live preview", listOf("example"), icon = "caption") {
             FormatterSettingsScreen.show(ctx)
         }
-        add("Backup and restore", "Data", "backup", listOf("copy", "export", "import", "restore"), icon = "backup") {
+        add("Backup and restore", "Data", "backup", listOf("copy", "export", "import", "restore"), seedQuery = false, icon = "backup") {
             BackupSettingsScreen.show(ctx)
         }
-        add("Diagnostics", "Data", "diagnostics", listOf("debug", "requests", "performance"), icon = "diagnostics") {
+        add("Diagnostics", "Data", "diagnostics", listOf("debug", "requests", "performance"), seedQuery = false, icon = "diagnostics") {
             DiagnosticsSettingsScreen.show(ctx)
         }
-        add("Danger zone", "Data · Destructive actions", "danger", listOf("remove all", "factory reset", "delete"), icon = "trash", danger = true) {
+        add("Danger zone", "Data · Destructive actions", "danger", listOf("remove all", "factory reset", "delete"), seedQuery = false, icon = "trash", danger = true) {
             DangerZoneSettingsScreen.show(ctx)
         }
         return results

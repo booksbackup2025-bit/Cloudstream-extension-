@@ -1307,6 +1307,7 @@ internal class StreamEmissionTracker(
 ) {
     private val emittedKeys = HashSet<String>()
     private val emittedPerAddon = HashMap<Int, Int>()
+    @Volatile
     var emittedCount: Int = 0
         private set
 
@@ -1316,6 +1317,7 @@ internal class StreamEmissionTracker(
         perAddonLimits[addonIndex]?.takeIf { it > 0 },
     ).minOrNull() ?: 0
 
+    @Synchronized
     internal fun canTakeAddon(addonIndex: Int): Boolean {
         val rule = addonFilters[addonIndex] ?: AddonFilterRule()
         val addonLimit = addonLimitFor(addonIndex, rule)
@@ -1323,6 +1325,7 @@ internal class StreamEmissionTracker(
     }
 
     /** [processed] must already be filtered, deduplicated and sorted by [StreamPipeline]. */
+    @Synchronized
     fun takeNew(processed: List<ParsedStream>, reserveGlobalSlots: Int = 0): List<ParsedStream> {
         val result = ArrayList<ParsedStream>()
         val effectiveTotalLimit = if (filter.maxTotal > 0) {
@@ -1348,6 +1351,7 @@ internal class StreamEmissionTracker(
         return result
     }
 
+    @Synchronized
     fun tryTakeExternal(stream: ParsedStream): Boolean {
         val key = StreamDeduplication.externalKey(stream) ?: return false
         if (!emittedKeys.add(key)) return false

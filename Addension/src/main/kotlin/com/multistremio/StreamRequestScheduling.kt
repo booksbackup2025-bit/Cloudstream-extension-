@@ -167,3 +167,76 @@ internal object MetadataResolver {
         return@coroutineScope originMeta ?: sparseFallback?.second
     }
 }
+
+/**
+ * Fans out search queries across catalogs with bounded concurrency, but limits trailing waits
+ * once at least one catalog returns matching items so one hung catalog does not block search
+ * for its full HTTP timeout.
+ */
+internal object SearchFanout {
+    private const val DEFAULT_GRACE_AFTER_FIRST_NON_EMPTY_MS = 3_000L
+    private const val DEFAULT_GRACE_AFTER_FIRST_EMPTY_MS = 6_000L
+
+    private data class BatchOutcome<R>(val index: Int, val items: List<R>)
+
+    suspend fun <T, R> collect(
+        items: List<T>,
+        maxConcurrent: Int = 8,
+        graceAfterFirstNonEmptyMs: Long = DEFAULT_GRACE_AFTER_FIRST_NON_EMPTY_MS,
+        graceAfterFirstEmptyMs: Long = DEFAULT_GRACE_AFTER_FIRST_EMPTY_MS,
+        fetch: suspend (T) -> List<R>,
+    ): List<R> = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope emptyList()
+        val limiter = Semaphore(maxConcurrent.coerceAtLeast(1))
+        val channel = Channel<BatchOutcome<R>>(Channel.UNLIMITED)
+        val jobs = items.mapIndexed { index, item ->
+            launch {
+                val result = try {
+                    limiter.withPermit { fetch(item) }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                channel.send(BatchOutcome(index, result))
+            }
+        }
+
+        val collected = arrayOfNulls<List<R>>(items.size)
+        var completed = 0
+        var nonEmptyDeadlineSet = false
+        var deadlineNanos: Long? = null
+
+        while (completed < items.size) {
+            val outcome = if (deadlineNanos != null) {
+                val remainingNs = deadlineNanos!! - System.nanoTime()
+                val remainingMs = if (remainingNs <= 0L) 0L else (remainingNs + 999_999L) / 1_000_000L
+                if (remainingMs == 0L) null else withTimeoutOrNull(remainingMs) { channel.receive() }
+            } else {
+                channel.receive()
+            }
+
+            if (outcome == null) {
+                jobs.forEach { it.cancel() }
+                break
+            }
+            collected[outcome.index] = outcome.items
+            completed++
+            val now = System.nanoTime()
+            if (outcome.items.isNotEmpty() && !nonEmptyDeadlineSet && graceAfterFirstNonEmptyMs >= 0L) {
+                nonEmptyDeadlineSet = true
+                val candidate = now + graceAfterFirstNonEmptyMs * 1_000_000L
+                deadlineNanos = minOf(deadlineNanos ?: Long.MAX_VALUE, candidate)
+            } else if (deadlineNanos == null && graceAfterFirstEmptyMs >= 0L) {
+                deadlineNanos = now + graceAfterFirstEmptyMs * 1_000_000L
+            }
+        }
+
+        val out = ArrayList<R>()
+        for (batch in collected) {
+            if (batch != null) out.addAll(batch)
+        }
+        out
+    }
+}
+

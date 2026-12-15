@@ -23,13 +23,14 @@ import kotlinx.coroutines.runBlocking
 
 internal object AddonsSettingsScreen {
     fun show(ctx: Context) = addonsMenu(ctx)
-    fun showAddon(ctx: Context, addon: AddonConfig) = addonMenu(ctx, addon)
+    fun showAddon(ctx: Context, addon: AddonConfig, onBack: () -> Unit = { addonsMenu(ctx) }) = addonMenu(ctx, addon, onBack)
 
-    private fun addonsMenu(ctx: Context) {
+    private fun addonsMenu(ctx: Context, initialFilter: String = "All") {
         val initialQuery = SettingsDialogHost.consumeNextMenuSearch()
         val settings = Config.snapshot()
         val addons = settings.addons
         val addonRows = linkedMapOf<String, LinearLayout>()
+        val dragHandlesById = linkedMapOf<String, View>()
         val colors = palette(ctx)
         val enabledCount = addons.count { it.enabled }
         val root = shell(
@@ -43,7 +44,7 @@ internal object AddonsSettingsScreen {
         HomeRefreshNotice.addTo(ctx, root)
         val pageSize = 50
         var renderedCount = 0
-        var activeFilter = "All"
+        var activeFilter = initialFilter
         var currentQuery = initialQuery
         lateinit var appendNextPage: () -> Unit
         val scroll = IncrementalScrollView(ctx, dp(ctx, 240)) { appendNextPage() }.apply { clipToPadding = false }
@@ -105,6 +106,7 @@ internal object AddonsSettingsScreen {
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     }, LinearLayout.LayoutParams(dp(ctx, 18), dp(ctx, 18)))
                 }
+                dragHandlesById[addon.id] = handle
                 val healthBadge = statusBadge(ctx, colors, "", StatusTone.Neutral, tagValue = "addon-health:${addon.id}").apply {
                     applyBadgeStyle(this, addon)
                 }
@@ -126,30 +128,34 @@ internal object AddonsSettingsScreen {
                     addView(capsText)
                     setOnClickListener {
                         commitAddonListOrder(ctx, list)
-                        addonMenu(ctx, Config.snapshot().addons.firstOrNull { it.id == addon.id } ?: addon)
+                        addonMenu(ctx, Config.snapshot().addons.firstOrNull { it.id == addon.id } ?: addon) {
+                            addonsMenu(ctx, activeFilter)
+                        }
                     }
                     isClickable = true
                     isFocusable = true
                     contentDescription = "${addon.name}, ${addonSummary(addon)}"
                 }
-                fun applySwitchTint(sw: android.widget.Switch, on: Boolean) {
-                    sw.thumbTintList = ColorStateList.valueOf(if (on) colors.accent else colors.secondary)
-                    sw.trackTintList = ColorStateList.valueOf(withAlpha(if (on) colors.accent else colors.secondary, 90))
-                }
                 val toggle = android.widget.Switch(ctx).apply {
                     isChecked = addon.enabled
                     isFocusable = true
-                    applySwitchTint(this, addon.enabled)
+                    applySwitchTintCompat(this, addon.enabled, colors)
                     contentDescription = "${addon.name}, ${if (addon.enabled) "enabled" else "disabled"}"
                     setOnCheckedChangeListener { _, enabled ->
-                        applySwitchTint(this, enabled)
+                        applySwitchTintCompat(this, enabled, colors)
                         saveSettings(ctx) { this.setAddonEnabled(addon.id, enabled) }
                         HomeRefreshNotice.mark()
                         contentDescription = "${addon.name}, ${if (enabled) "enabled" else "disabled"}"
-                        val current = Config.snapshot().addons.firstOrNull { it.id == addon.id } ?: addon.copy(enabled = enabled)
+                        val snapshotAddons = Config.snapshot().addons
+                        val current = snapshotAddons.firstOrNull { it.id == addon.id } ?: addon.copy(enabled = enabled)
                         applyBadgeStyle(healthBadge, current)
                         capsText.text = addonCapabilitiesLine(current)
                         labels.contentDescription = "${current.name}, ${addonSummary(current)}"
+                        val activeCount = snapshotAddons.count { it.enabled }
+                        updateShellHeaderBadge(
+                            SettingsDialogHost.currentScreenRoot(),
+                            if (snapshotAddons.isEmpty()) "0 sources" else "$activeCount/${snapshotAddons.size} active",
+                        )
                     }
                 }
                 val row = LinearLayout(ctx).apply {
@@ -193,13 +199,16 @@ internal object AddonsSettingsScreen {
 
         fun applyListFilter(query: String = currentQuery) {
             currentQuery = query
-            if (query.isNotBlank() || activeFilter != "All") {
+            val isFiltered = query.isNotBlank() || activeFilter != "All"
+            if (isFiltered) {
                 while (renderedCount < addons.size) appendNextPage()
             }
             addons.forEach { addon ->
                 addonRows[addon.id]?.visibility = if (matchesQuery(addon, query)) View.VISIBLE else View.GONE
+                dragHandlesById[addon.id]?.visibility = if (isFiltered) View.GONE else View.VISIBLE
             }
         }
+        if (initialQuery.isNotBlank() || activeFilter != "All") applyListFilter(initialQuery)
 
         val (searchContainer, _) = searchBarWithClear(ctx, "Search addons", colors, initialQuery) { query ->
             applyListFilter(query)
@@ -258,10 +267,10 @@ internal object AddonsSettingsScreen {
         scroll.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            minOf(dp(ctx, 440), dp(ctx, maxOf(120, addons.size * 76))),
+            cappedMenuHeight(ctx, 440, maxOf(120, addons.size * 76), chromeReserveDp = 240),
         ).apply { topMargin = dp(ctx, 2) })
         addFooter(ctx, root, "Add addon", { addAddon(ctx) }, "Test all", {
-            checkAddonConnections(ctx) {
+            checkAddonConnections(ctx, activeFilter) {
                 addons.forEach { addon ->
                     val badge = list.findViewWithTag<TextView>("addon-health:${addon.id}") ?: return@forEach
                     val current = Config.snapshot().addons.firstOrNull { it.id == addon.id } ?: addon
@@ -397,7 +406,7 @@ internal object AddonsSettingsScreen {
         ))
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            minOf(dp(ctx, 380), dp(ctx, maxOf(100, ordered.size * 56))),
+            cappedMenuHeight(ctx, 380, maxOf(100, ordered.size * 56)),
         ))
         addFooter(ctx, root, "Done", { addonsMenu(ctx) })
         SettingsDialogHost.show(ctx, "addon-priority", root, { addonsMenu(ctx) })
@@ -426,11 +435,11 @@ internal object AddonsSettingsScreen {
     )
 
     /** Checks addon manifests off the UI thread, with bounded concurrency and no URL/token exposure. */
-    private fun checkAddonConnections(ctx: Context, onComplete: (() -> Unit)? = null) {
+    private fun checkAddonConnections(ctx: Context, returnFilter: String = "All", onComplete: (() -> Unit)? = null) {
         val installed = Config.snapshot().addons
         if (installed.isEmpty()) {
             toast(ctx, "Add an addon before running a connection check.")
-            addonsMenu(ctx)
+            addonsMenu(ctx, returnFilter)
             return
         }
         var hidden = false
@@ -454,6 +463,8 @@ internal object AddonsSettingsScreen {
                         AddonHealthStore.record(addon.id, success, elapsed)
 
                         if (success && response.body != null && manifest != null) {
+                            AddonCircuitBreaker.clearAddon(addon)
+                            StremioResponseCache.clearAddon(addon)
                             Config.update {
                                 val saved = this.addons.firstOrNull {
                                     it.id == addon.id && it.url == addon.url
@@ -488,23 +499,23 @@ internal object AddonsSettingsScreen {
                 val usable = results.count { it.success }
                 toast(ctx, "Addon check complete: $usable of ${results.size} returned usable manifests.")
                 if (hidden) {
-                    if (SettingsDialogHost.isCurrent("menu:Addons")) onComplete?.invoke() ?: addonsMenu(ctx)
+                    if (SettingsDialogHost.isCurrent("menu:Addons")) onComplete?.invoke() ?: addonsMenu(ctx, returnFilter)
                 } else {
                     onComplete?.invoke()
-                    showAddonHealthReport(ctx, results)
+                    showAddonHealthReport(ctx, results, returnFilter)
                 }
             }
         }
     }
 
-    private fun showAddonHealthReport(ctx: Context, results: List<AddonHealthResult>) {
+    private fun showAddonHealthReport(ctx: Context, results: List<AddonHealthResult>, returnFilter: String = "All") {
         val colors = palette(ctx)
         val working = results.count { it.success }
         val root = shell(
             ctx = ctx,
             title = "Addon health",
             description = "$working of ${results.size} addons returned usable manifests. Checks use an 8-second timeout and never display addon URLs or access tokens.",
-            backAction = { addonsMenu(ctx) },
+            backAction = { addonsMenu(ctx, returnFilter) },
             eyebrow = "ADDENSION  /  SOURCES",
             headerBadge = "$working/${results.size} healthy",
         )
@@ -540,7 +551,7 @@ internal object AddonsSettingsScreen {
         }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            minOf(dp(ctx, 360), dp(ctx, maxOf(96, results.size * 76))),
+            cappedMenuHeight(ctx, 360, maxOf(96, results.size * 76)),
         ))
         val report = buildString {
             appendLine("Addension addon health: $working/${results.size} usable manifests")
@@ -552,13 +563,13 @@ internal object AddonsSettingsScreen {
             }
         }
         addFooter(ctx, root, "Back", {
-            addonsMenu(ctx)
+            addonsMenu(ctx, returnFilter)
         }, "Copy report", {
             val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             clipboard?.setPrimaryClip(ClipData.newPlainText("Addension addon health", report))
             toast(ctx, "Connection report copied")
         })
-        SettingsDialogHost.show(ctx, "addon-health", root) { addonsMenu(ctx) }
+        SettingsDialogHost.show(ctx, "addon-health", root) { addonsMenu(ctx, returnFilter) }
     }
 
     private fun addAddon(ctx: Context) {
@@ -695,7 +706,11 @@ internal object AddonsSettingsScreen {
             addon.useUniversalFilter = enabled
         })
         body.addView(filterCard)
-        val maxHeight = (ctx.resources.displayMetrics.heightPixels * PAGE_MAX_HEIGHT_FRACTION).toInt()
+        val screenH = ctx.resources.displayMetrics.heightPixels
+        val maxHeight = minOf(
+            (screenH * PAGE_MAX_HEIGHT_FRACTION).toInt(),
+            (screenH - dp(ctx, 200)).coerceAtLeast(dp(ctx, 120)),
+        )
         root.addView(MaxHeightScrollView(ctx, maxHeight).apply {
             tag = "settings.scroll"
             addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -725,10 +740,10 @@ internal object AddonsSettingsScreen {
         SettingsDialogHost.show(ctx, "addon-review", root) { addonsMenu(ctx) }
     }
 
-    private fun addonMenu(ctx: Context, addon: AddonConfig) {
+    private fun addonMenu(ctx: Context, addon: AddonConfig, onBack: () -> Unit = { addonsMenu(ctx) }) {
         // Refresh from persisted settings each time this detail screen is reopened.
         val a = Config.snapshot().addons.firstOrNull { it.id == addon.id } ?: addon
-        val again = { addonMenu(ctx, a) }
+        val again = { addonMenu(ctx, Config.snapshot().addons.firstOrNull { it.id == a.id } ?: a, onBack) }
         val healthStatus = addonHealthLabel(a)
         val items = listOf(
             SettingItem(
@@ -736,8 +751,11 @@ internal object AddonsSettingsScreen {
                 "Keep this addon saved; change only whether it is used",
                 SettingItemType.Switch,
                 onToggle = { enabled ->
+                    a.enabled = enabled
                     saveSettings(ctx) { this.setAddonEnabled(a.id, enabled) }
                     HomeRefreshNotice.mark()
+                    val latest = Config.snapshot().addons.firstOrNull { it.id == a.id } ?: a
+                    updateShellHeaderBadge(SettingsDialogHost.currentScreenRoot(), addonHealthLabel(latest))
                 },
                 checked = a.enabled,
                 section = "Status & capabilities",
@@ -751,28 +769,40 @@ internal object AddonsSettingsScreen {
                     a.useCatalogs = enabled
                     // Rebuild this screen in place so its conditional catalog control follows the
                     // capability switch while keeping the dialog, scroll position and focus.
-                    addonMenu(ctx, a)
+                    again()
                 },
                 checked = a.useCatalogs, section = "Status & capabilities", searchKeywords = listOf("catalogs", "search", "homepage"),
             ),
             SettingItem(
                 "Separate search rows", "Include this addon's catalogs in its own search section", SettingItemType.Switch,
-                onToggle = { enabled -> updateCapability(ctx, a) { useOther = enabled } },
+                onToggle = { enabled ->
+                    a.useOther = enabled
+                    updateCapability(ctx, a) { useOther = enabled }
+                },
                 checked = a.useOther, section = "Status & capabilities", searchKeywords = listOf("other", "separate", "search rows"),
             ),
             SettingItem(
                 "Metadata", "Use this addon for titles, details and episode lists", SettingItemType.Switch,
-                onToggle = { enabled -> updateCapability(ctx, a) { useMeta = enabled } },
+                onToggle = { enabled ->
+                    a.useMeta = enabled
+                    updateCapability(ctx, a) { useMeta = enabled }
+                },
                 checked = a.useMeta, section = "Status & capabilities", searchKeywords = listOf("metadata", "details", "episodes"),
             ),
             SettingItem(
                 "Streams", "Use this addon to find playable links", SettingItemType.Switch,
-                onToggle = { enabled -> updateCapability(ctx, a) { useStreams = enabled } },
+                onToggle = { enabled ->
+                    a.useStreams = enabled
+                    updateCapability(ctx, a) { useStreams = enabled }
+                },
                 checked = a.useStreams, section = "Status & capabilities", searchKeywords = listOf("streams", "links", "playback"),
             ),
             SettingItem(
                 "Subtitles", "Use this addon to find subtitles", SettingItemType.Switch,
-                onToggle = { enabled -> updateCapability(ctx, a) { useSubtitles = enabled } },
+                onToggle = { enabled ->
+                    a.useSubtitles = enabled
+                    updateCapability(ctx, a) { useSubtitles = enabled }
+                },
                 checked = a.useSubtitles, section = "Status & capabilities", searchKeywords = listOf("subtitles", "captions"),
             ),
             SettingItem(
@@ -785,7 +815,7 @@ internal object AddonsSettingsScreen {
                 onChoice = { index ->
                     val values = listOf<Int?>(null, 10, 30, 60)
                     saveSettings(ctx) { addons.firstOrNull { it.id == a.id }?.timeoutSec = values[index] }
-                    addonMenu(ctx, Config.snapshot().addons.firstOrNull { it.id == a.id } ?: a)
+                    again()
                 },
                 section = "Limits & filtering",
                 searchKeywords = listOf("timeout", "slow", "request", "seconds", "global"),
@@ -830,7 +860,7 @@ internal object AddonsSettingsScreen {
                 SettingItemType.Switch,
                 onToggle = { enabled ->
                     saveSettings(ctx) { addons.firstOrNull { it.id == a.id }?.useUniversalFilter = enabled }
-                    addonMenu(ctx, a)
+                    again()
                 },
                 checked = a.useUniversalFilter,
                 section = "Limits & filtering",
@@ -842,7 +872,7 @@ internal object AddonsSettingsScreen {
                 "Customize stream filters and universal filter toggle for this addon",
                 SettingItemType.Value,
                 valueLabel = FiltersSettingsScreen.addonFilterStatusLabel(a),
-                onClick = { FiltersSettingsScreen.showAddon(ctx, a) { addonMenu(ctx, a) } },
+                onClick = { FiltersSettingsScreen.showAddon(ctx, a) { again() } },
                 section = "Limits & filtering",
                 icon = "filter",
                 searchKeywords = listOf("filter", "addon filter", "custom", "resolution", "keywords", "streams"),
@@ -852,7 +882,7 @@ internal object AddonsSettingsScreen {
                 "Select the catalog rows this addon contributes to the home page.",
                 SettingItemType.Value,
                 valueLabel = "${HomeRows.resolve(Config.snapshot()).count { it.addon?.id == a.id && it.visibleOnHome }} visible",
-                onClick = { catalogPicker(ctx, a) },
+                onClick = { catalogPicker(ctx, a, onBack) },
                 section = "Order & catalogs",
                 icon = "rows",
                 searchKeywords = listOf("home", "catalog", "homepage", "rows", "visibility"),
@@ -862,9 +892,9 @@ internal object AddonsSettingsScreen {
                 "Give this addon higher priority for matching results",
                 SettingItemType.Navigate,
                 onClick = {
-                    if (move(a, -1)) toast(ctx, "Addon priority increased.")
+                    if (move(a.id, -1)) toast(ctx, "Addon priority increased.")
                     else toast(ctx, "This addon is already at the top of the priority list.")
-                    addonsMenu(ctx)
+                    onBack()
                 },
                 section = "Order & catalogs",
                 icon = "arrow-up",
@@ -875,9 +905,9 @@ internal object AddonsSettingsScreen {
                 "Give this addon lower priority for matching results",
                 SettingItemType.Navigate,
                 onClick = {
-                    if (move(a, +1)) toast(ctx, "Addon priority decreased.")
+                    if (move(a.id, +1)) toast(ctx, "Addon priority decreased.")
                     else toast(ctx, "This addon is already at the bottom of the priority list.")
-                    addonsMenu(ctx)
+                    onBack()
                 },
                 section = "Order & catalogs",
                 icon = "arrow-down",
@@ -938,6 +968,10 @@ internal object AddonsSettingsScreen {
                     thread(start = true, name = "multistremio-refresh-addon") {
                         val ok = Config.refreshManifest(a)
                         val refreshedAddon = Config.snapshot().addons.firstOrNull { it.id == a.id && it.url == a.url } ?: a
+                        if (ok) {
+                            AddonCircuitBreaker.clearAddon(refreshedAddon)
+                            StremioResponseCache.clearAddon(refreshedAddon)
+                        }
                         val manifest = Config.manifestOf(refreshedAddon)
                         val resources = manifest?.resources.orEmpty().mapNotNull {
                             if (it is String) it else (it as? Map<*, *>)?.get("name") as? String
@@ -953,7 +987,7 @@ internal object AddonsSettingsScreen {
                             )
                             if (!hidden) {
                                 val current = Config.snapshot().addons.firstOrNull { it.id == a.id && it.url == a.url }
-                                if (current != null) addonMenu(ctx, current) else addonsMenu(ctx)
+                                if (current != null) addonMenu(ctx, current, onBack) else onBack()
                             }
                         }
                     }
@@ -963,13 +997,13 @@ internal object AddonsSettingsScreen {
                 searchKeywords = listOf("refresh", "manifest", "test", "connection", "capabilities"),
             ),
             SettingItem(
-                "Test with an IMDb ID",
-                "Run a stream lookup against this addon only",
+                "Test with an item ID",
+                "Run a stream lookup against this addon only (IMDb, Kitsu, TMDB, etc.)",
                 SettingItemType.Navigate,
                 onClick = { testAddonWithTitle(ctx, a, again) },
                 section = "Details & testing",
                 icon = "play",
-                searchKeywords = listOf("test", "title", "IMDb", "lookup", "streams"),
+                searchKeywords = listOf("test", "title", "IMDb", "kitsu", "tmdb", "lookup", "streams"),
             ),
             SettingItem(
                 "Remove addon",
@@ -993,12 +1027,12 @@ internal object AddonsSettingsScreen {
                         }
                         Config.update { removeAddon(a.id) }
                         HomeRefreshNotice.mark()
-                        addonsMenu(ctx)
+                        onBack()
                         showUndoSnackbar(ctx, "${a.name} removed") {
                             Config.replace(beforeRemoval)
                             HomeRefreshNotice.mark()
                             toast(ctx, "${a.name} restored.")
-                            addonsMenu(ctx)
+                            onBack()
                         }
                     }
                 },
@@ -1009,7 +1043,7 @@ internal object AddonsSettingsScreen {
             ctx,
             a.name,
             items,
-            { addonsMenu(ctx) },
+            onBack,
             "Addon priority affects stream tie-breaking and metadata fallback. Homepage rows are arranged separately.",
             screenKey = "addon:${a.id}",
             showRefreshNotice = true,
@@ -1018,13 +1052,17 @@ internal object AddonsSettingsScreen {
         )
     }
 
-    private fun move(a: AddonConfig, delta: Int): Boolean {
-        val list = Config.settings.addons
-        val i = list.indexOf(a)
-        val j = i + delta
-        if (i < 0 || j !in list.indices) return false
-        Config.update { list[i] = list[j].also { list[j] = list[i] } }
-        return true
+    private fun move(addonId: String, delta: Int): Boolean {
+        var moved = false
+        Config.update {
+            val i = addons.indexOfFirst { it.id == addonId }
+            val j = i + delta
+            if (i >= 0 && j in addons.indices) {
+                addons[i] = addons[j].also { addons[j] = addons[i] }
+                moved = true
+            }
+        }
+        return moved
     }
 
     private fun updateCapability(ctx: Context, addon: AddonConfig, update: AddonConfig.() -> Unit) {
@@ -1033,38 +1071,53 @@ internal object AddonsSettingsScreen {
     }
 
     private fun testAddonWithTitle(ctx: Context, addon: AddonConfig, onBack: () -> Unit) {
+        val itemIdPattern = Regex("""^(?:(movie|series|anime|tv|channel)/)?([A-Za-z0-9][A-Za-z0-9._:/-]{1,127})$""")
         prompt(
             ctx,
-            "Test ${addon.name} with an IMDb ID",
-            "Enter a movie IMDb ID such as tt1234567. This sends one stream request to this addon only.",
+            "Test ${addon.name} with an item ID",
+            "Enter an IMDb ID (tt1234567, tt1234567:1:1) or addon item ID (kitsu:123:1, series/tmdb:456:1:1). This sends one live request to this addon only.",
             "",
             false,
             onCancel = onBack,
-        ) { rawId ->
-            val id = rawId.trim()
-            if (!id.matches(Regex("tt[0-9]{5,12}"))) {
-                toast(ctx, "Enter a valid IMDb ID beginning with tt.")
-                addonMenu(ctx, addon)
-                return@prompt
-            }
+            validate = { raw ->
+                val trimmed = raw.trim()
+                val match = itemIdPattern.matchEntire(trimmed)
+                if (match != null && !trimmed.contains("://") && trimmed.none { it.isWhitespace() }) null
+                else "Enter a valid ID like tt1234567, tt1234567:1:1, or kitsu:123:1."
+            },
+        ) { rawInput ->
+            val trimmed = rawInput.trim()
+            val match = itemIdPattern.matchEntire(trimmed) ?: return@prompt
+            val explicitType = match.groupValues[1].takeIf { it.isNotEmpty() }
+            val id = match.groupValues[2]
             val settings = Config.snapshot()
             val current = settings.addons.firstOrNull { it.id == addon.id && it.enabled && it.useStreams }
-            if (current == null || Config.manifestOf(current)?.supports("stream", "movie", id) != true) {
-                toast(ctx, "This addon is disabled or does not support movie streams for that ID.")
-                addonMenu(ctx, addon)
+            val manifest = current?.let { Config.manifestOf(it) }
+            val candidates = if (explicitType != null) {
+                listOf(explicitType)
+            } else if (':' in id) {
+                listOf("series", "anime", "movie", "tv", "channel")
+            } else {
+                listOf("movie", "series", "anime", "tv", "channel")
+            }
+            val mediaType = candidates.firstOrNull { manifest?.supports("stream", it, id) == true }
+            if (current == null || mediaType == null) {
+                toast(ctx, "This addon is disabled or does not support streams for that ID.")
+                onBack()
                 return@prompt
             }
             var hidden = false
-            val dialog = progress(ctx, "Testing addon", "Requesting streams for $id.") { hidden = true }
+            val dialog = progress(ctx, "Testing addon", "Requesting $mediaType streams for $id.") { hidden = true }
             thread(start = true, name = "multistremio-addon-title-test") {
                 val result = runCatching {
                     runBlocking {
                         StremioClient.streams(
                             current,
-                            "movie",
+                            mediaType,
                             id,
                             timeoutSec = current.timeoutSec ?: settings.timeoutSec,
                             retryOnce = settings.retryFailedAddonOnce,
+                            bypassCache = true,
                         )
                     }
                 }
@@ -1083,16 +1136,16 @@ internal object AddonsSettingsScreen {
         }
     }
 
-    private fun catalogPicker(ctx: Context, a: AddonConfig) {
+    private fun catalogPicker(ctx: Context, a: AddonConfig, onAddonBack: () -> Unit = { addonsMenu(ctx) }) {
         val manifest = Config.manifestOf(a)
         val cats = HomeRows.catalogCandidates(manifest)
-        if (cats.isEmpty()) { toast(ctx, "This addon has no browsable catalogs"); addonMenu(ctx, a); return }
+        if (cats.isEmpty()) { toast(ctx, "This addon has no browsable catalogs"); addonMenu(ctx, a, onAddonBack); return }
         val keys = cats.map { "${it.type}/${it.id}" }
         multi(
             ctx, "Catalogs on the home page",
             cats.map { "${it.name ?: it.id} (${it.type})" },
             keys.map { it !in a.hiddenCatalogs },
-            onCancel = { addonMenu(ctx, a) },
+            onCancel = { addonMenu(ctx, a, onAddonBack) },
         ) { v ->
             Config.update {
                 val saved = addons.firstOrNull { it.id == a.id }
@@ -1102,7 +1155,7 @@ internal object AddonsSettingsScreen {
             }
             HomeRefreshNotice.mark()
             toast(ctx, "Homepage row visibility saved.")
-            addonMenu(ctx, a)
+            addonMenu(ctx, a, onAddonBack)
         }
     }
 }

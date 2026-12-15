@@ -11,28 +11,37 @@ internal class CatalogOffsetCache(
     ttlNanos: Long = 30L * 60L * 1_000_000_000L,
     private val nowNanos: () -> Long = System::nanoTime,
 ) {
-    private data class Entry(val offset: Int, val writtenAtNanos: Long)
+    private data class Entry(
+        val offset: Int,
+        val writtenAtNanos: Long,
+        val fingerprint: String? = null,
+    )
 
     private val maxEntries = capacity.coerceAtLeast(1)
     private val maxAgeNanos = ttlNanos.coerceAtLeast(1L)
     private val entries = LinkedHashMap<String, Entry>(maxEntries, 0.75f, true)
 
     @Synchronized
-    fun get(key: String): Int? {
+    fun get(key: String): Int? = getEntry(key)?.offset
+
+    @Synchronized
+    fun getFingerprint(key: String): String? = getEntry(key)?.fingerprint
+
+    private fun getEntry(key: String): Entry? {
         val entry = entries[key] ?: return null
         val now = nowNanos()
         if (isExpired(entry, now)) {
             entries.remove(key)
             return null
         }
-        return entry.offset
+        return entry
     }
 
     @Synchronized
-    fun put(key: String, offset: Int) {
+    fun put(key: String, offset: Int, fingerprint: String? = null) {
         val now = nowNanos()
         entries.entries.removeAll { isExpired(it.value, now) }
-        entries[key] = Entry(offset, now)
+        entries[key] = Entry(offset, now, fingerprint)
         while (entries.size > maxEntries) {
             val eldest = entries.entries.iterator()
             if (!eldest.hasNext()) break
@@ -53,4 +62,9 @@ internal class CatalogOffsetCache(
 
     @Synchronized
     internal fun sizeForTests(): Int = entries.size
+
+    companion object {
+        internal fun fingerprint(metas: List<Meta>): String =
+            metas.joinToString("\u0000") { "${it.id.orEmpty()}:${it.name.orEmpty()}" }
+    }
 }

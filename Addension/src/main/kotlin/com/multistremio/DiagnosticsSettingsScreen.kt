@@ -23,6 +23,22 @@ internal object DiagnosticsSettingsScreen {
         val error: String? = null,
     )
 
+    private val NON_ERROR_STATUSES = setOf("OK", "CACHED", "EMPTY", "PARTIAL")
+
+    internal fun isErrorStatus(status: String): Boolean = status !in NON_ERROR_STATUSES
+
+    internal fun requestStatusTone(
+        status: String,
+        elapsedMs: Long,
+        slowThresholdMs: Long = 3_000L,
+    ): StatusTone = when {
+        status == "CIRCUIT_OPEN" || status == "PARTIAL" -> StatusTone.Warning
+        isErrorStatus(status) -> StatusTone.Danger
+        status == "EMPTY" -> StatusTone.Neutral
+        elapsedMs >= slowThresholdMs -> StatusTone.Warning
+        else -> StatusTone.Success
+    }
+
     fun show(ctx: Context) {
         // Diagnostics uses a custom report view, not settingMenu's searchable list.
         SettingsDialogHost.consumeNextMenuSearch()
@@ -234,14 +250,10 @@ internal object DiagnosticsSettingsScreen {
         } else {
             val slowThresholdMs = 3_000L
             val maxElapsedMs = snapshot.requests.maxOfOrNull { it.elapsedMs }?.coerceAtLeast(1L) ?: 1L
-            snapshot.requests.sortedWith(compareBy<StreamRequestDiagnostic> { it.status == "OK" }.thenByDescending { it.elapsedMs })
+            snapshot.requests.sortedWith(compareBy<StreamRequestDiagnostic> { !isErrorStatus(it.status) }.thenByDescending { it.elapsedMs })
                 .forEach { item ->
                     val status = item.displayStatus()
-                    val tone = when {
-                        item.status != "OK" -> StatusTone.Danger
-                        item.elapsedMs >= slowThresholdMs -> StatusTone.Warning
-                        else -> StatusTone.Success
-                    }
+                    val tone = requestStatusTone(item.status, item.elapsedMs, slowThresholdMs)
                     val card = vertical(ctx, dp(ctx, 12)).apply {
                         background = cardDrawable(ctx, colors.surface, colors.cardStroke, 14)
                         val headerRow = LinearLayout(ctx).apply {
@@ -279,10 +291,6 @@ internal object DiagnosticsSettingsScreen {
         }
         content.addView(list)
 
-        val scrollHeight = minOf(
-            dp(ctx, 460),
-            (ctx.resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtLeast(dp(ctx, 200)),
-        )
         val scroll = ScrollView(ctx).apply {
             isFillViewport = false
             tag = "settings.scroll"
@@ -292,7 +300,7 @@ internal object DiagnosticsSettingsScreen {
         }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            scrollHeight,
+            cappedMenuHeight(ctx, 460),
         ).apply { topMargin = dp(ctx, 2) })
 
         val report = buildString {
@@ -335,23 +343,57 @@ internal object DiagnosticsSettingsScreen {
 
     private fun testTitle(ctx: Context) {
         val settings = Config.snapshot()
-        val addons = settings.addons.filter { addon ->
-            addon.enabled && addon.useStreams && Config.manifestOf(addon)?.supports("stream", "movie", "tt1234567") == true
-        }
-        if (addons.isEmpty()) {
-            toast(ctx, "No enabled addon supports movie streams.")
+        val enabledStreamAddons = settings.addons.filter { it.enabled && it.useStreams }
+        if (enabledStreamAddons.isEmpty()) {
+            toast(ctx, "No enabled addon has Streams capability turned on.")
             return
         }
-        prompt(ctx, "Test a title", "Enter an IMDb ID for a movie, such as tt1234567.", "", false,
-            onCancel = { streamDiagnosticsMenu(ctx) }) { raw ->
-            val id = raw.trim()
-            if (!id.matches(Regex("tt[0-9]{5,12}"))) {
-                toast(ctx, "Enter a valid IMDb ID beginning with tt.")
+        val titleIdPattern = Regex("""^(?:(movie|series|anime|tv|channel)/)?([A-Za-z0-9][A-Za-z0-9._:/-]{1,127})$""")
+        prompt(
+            ctx,
+            "Test a title",
+            "Enter an IMDb ID (tt1234567), episode ID (tt1234567:1:1), or addon ID (kitsu:123:1, series/tt1234567:1:1).",
+            "",
+            false,
+            onCancel = { streamDiagnosticsMenu(ctx) },
+            validate = { raw ->
+                if (raw.trim().matches(titleIdPattern)) null
+                else "Enter a valid ID like tt1234567, tt1234567:1:1, or kitsu:123:1."
+            },
+        ) { raw ->
+            val match = titleIdPattern.matchEntire(raw.trim())
+            if (match == null) {
+                streamDiagnosticsMenu(ctx)
+                return@prompt
+            }
+            val explicitType = match.groupValues[1].ifBlank { null }
+            val id = match.groupValues[2]
+            val candidateTypes = if (explicitType != null) {
+                listOf(explicitType)
+            } else if (':' in id) {
+                listOf("series", "anime", "movie", "tv")
+            } else {
+                listOf("movie", "series", "anime", "tv")
+            }
+            var mediaType = candidateTypes.first()
+            var addons: List<AddonConfig> = emptyList()
+            for (candidateType in candidateTypes) {
+                val matchingAddons = enabledStreamAddons.filter { addon ->
+                    Config.manifestOf(addon)?.supports("stream", candidateType, id) == true
+                }
+                if (matchingAddons.isNotEmpty()) {
+                    mediaType = candidateType
+                    addons = matchingAddons
+                    break
+                }
+            }
+            if (addons.isEmpty()) {
+                toast(ctx, "No enabled addon supports streams for $id.")
                 streamDiagnosticsMenu(ctx)
                 return@prompt
             }
             var hidden = false
-            val progressDialog = progress(ctx, "Testing title", "Requesting streams from ${addons.size} enabled addon(s).") {
+            val progressDialog = progress(ctx, "Testing title", "Requesting $mediaType streams from ${addons.size} enabled addon(s).") {
                 hidden = true
             }
             thread(start = true, name = "multistremio-diagnostics-title-test") {
@@ -360,9 +402,10 @@ internal object DiagnosticsSettingsScreen {
                         val started = System.nanoTime()
                         val outcome = runCatching {
                             StremioClient.streams(
-                                addon, "movie", id,
+                                addon, mediaType, id,
                                 timeoutSec = addon.timeoutSec ?: settings.timeoutSec,
                                 retryOnce = settings.retryFailedAddonOnce,
+                                bypassCache = true,
                             )
                         }
                         val elapsed = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(0L)
@@ -440,7 +483,8 @@ internal object DiagnosticsSettingsScreen {
             addView(list, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(scroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, minOf(dp(ctx, 420), dp(ctx, maxOf(140, results.size * 78))),
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            cappedMenuHeight(ctx, 420, maxOf(140, results.size * 78)),
         ))
         val report = buildString {
             appendLine("Addension title test · $id")

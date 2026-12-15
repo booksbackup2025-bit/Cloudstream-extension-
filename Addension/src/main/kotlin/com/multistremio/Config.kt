@@ -12,6 +12,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 data class ArrayParseResult<T>(val items: List<T>, val status: String)
@@ -182,8 +183,15 @@ object Config {
 
     private var prefs: SharedPreferences? = null
     private var offsetPrefs: SharedPreferences? = null
+    private val offsetLock = Any()
+    private var cachedOffsetStore: SharedPreferences? = null
+    private var cachedOffsets: LinkedHashMap<String, SavedCatalogOffset>? = null
 
-    private data class SavedCatalogOffset(val offset: Int = 0, val savedAtMs: Long = 0L)
+    private data class SavedCatalogOffset(
+        val offset: Int = 0,
+        val savedAtMs: Long = 0L,
+        val fingerprint: String? = null,
+    )
 
     @Volatile
     var settings: Settings = Settings()
@@ -191,6 +199,10 @@ object Config {
 
     private val parsedCache = ConcurrentHashMap<String, Pair<String, Manifest?>>()
     private val manifestRefreshRunning = AtomicBoolean(false)
+    private val persistGeneration = AtomicLong(0L)
+    private val persistExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "multistremio-config-persist").apply { isDaemon = true }
+    }
     @Volatile private var settingsChangeListener: (() -> Unit)? = null
 
     fun setOnSettingsChanged(listener: (() -> Unit)?) {
@@ -200,7 +212,12 @@ object Config {
     fun init(context: Context) {
         val appCtx = context.applicationContext
         prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        offsetPrefs = appCtx.getSharedPreferences(CATALOG_OFFSETS_PREFS, Context.MODE_PRIVATE)
+        val newOffsetPrefs = appCtx.getSharedPreferences(CATALOG_OFFSETS_PREFS, Context.MODE_PRIVATE)
+        offsetPrefs = newOffsetPrefs
+        synchronized(offsetLock) {
+            cachedOffsetStore = null
+            cachedOffsets = null
+        }
         settings = runCatching {
             Json.parse<Settings>(prefs?.getString(KEY, null))?.sanitized()
         }.getOrNull() ?: Settings()
@@ -219,37 +236,66 @@ object Config {
             save()
         }
         refreshStaleManifestsInBackground()
+        thread(start = true, isDaemon = true, name = "multistremio-backup-warmup") {
+            runCatching { AutomaticBackupStore(appCtx).list() }
+        }
     }
 
     @Synchronized
     fun save() {
+        persistGeneration.incrementAndGet()
         prefs?.edit()?.putString(KEY, Json.toJson(settings))?.apply()
     }
 
+    /** Serializes and persists settings off the caller/UI thread while coalescing rapid edits. */
+    private fun scheduleSaveLocked(snapshot: Settings) {
+        val targetPrefs = prefs ?: return
+        val generation = persistGeneration.incrementAndGet()
+        persistExecutor.execute {
+            if (persistGeneration.get() != generation) return@execute
+            val encoded = Json.toJson(snapshot)
+            if (persistGeneration.get() != generation) return@execute
+            targetPrefs.edit().putString(KEY, encoded).apply()
+        }
+    }
+
+    private fun runtimeCacheSignature(s: Settings): List<Any?> = listOf(
+        s.timeoutSec,
+        s.retryFailedAddonOnce,
+        s.addons.map { listOf(it.id, it.url, it.enabled, it.timeoutSec, it.manifestFetchedAt) },
+    )
+
     fun update(block: Settings.() -> Unit) {
-        // Persist the change while holding Config's lock, but invoke the listener afterwards.
-        // Provider reconciliation takes its own lock and reads a fresh Config snapshot; calling
-        // it under this lock would create a lock-order inversion during concurrent manifest refresh.
-        val (listener, addonsChanged) = synchronized(this) {
-            val previousFilter = Json.toJson(settings.filter)
-            val previousSort = Json.toJson(settings.sort)
+        // Persist the change off the main thread while updating Config's in-memory state under lock,
+        // and invoke the listener afterwards to prevent lock-order inversions during manifest refresh.
+        val (listener, runtimeChanged) = synchronized(this) {
+            val previousFilter = settings.filter.deepCopy()
+            val previousSort = settings.sort.deepCopy()
             val previousPreset = settings.filterPreset
+            val previousActiveProfile = settings.activeProfile
             val previousProfileState = settings.profileSnapshot()
-            val previousAddons = settings.addons.map { it.id to it.url }
+            val previousRuntime = runtimeCacheSignature(settings)
             settings.block()
-            if (previousProfileState != settings.profileSnapshot() && settings.activeProfile.isNotBlank()) {
-                settings.profiles[settings.activeProfile] = settings.profileSnapshot()
-            }
-            if ((previousFilter != Json.toJson(settings.filter) || previousSort != Json.toJson(settings.sort)) &&
-                settings.filterPreset == previousPreset) {
+            if (settings.activeProfile == previousActiveProfile &&
+                (previousFilter != settings.filter || previousSort != settings.sort) &&
+                settings.filterPreset == previousPreset
+            ) {
                 settings.filterPreset = "CUSTOM"
             }
+            if (settings.activeProfile == previousActiveProfile &&
+                settings.activeProfile.isNotBlank() &&
+                previousProfileState != settings.profileSnapshot()
+            ) {
+                settings.profiles[settings.activeProfile] = settings.profileSnapshot()
+            }
             pruneManifestCache()
-            save()
-            val updatedAddons = settings.addons.map { it.id to it.url }
-            settingsChangeListener to (previousAddons != updatedAddons)
+            if (prefs != null) scheduleSaveLocked(settings.snapshot())
+            settingsChangeListener to (previousRuntime != runtimeCacheSignature(settings))
         }
-        if (addonsChanged) StremioResponseCache.clear()
+        if (runtimeChanged) {
+            StremioResponseCache.clear()
+            AddonCircuitBreaker.clear()
+        }
         notifySettingsChanged(listener)
     }
 
@@ -257,10 +303,11 @@ object Config {
         val listener = synchronized(this) {
             settings = newSettings.sanitized()
             pruneManifestCache()
-            save()
+            if (prefs != null) scheduleSaveLocked(settings.snapshot())
             settingsChangeListener
         }
         StremioResponseCache.clear()
+        AddonCircuitBreaker.clear()
         notifySettingsChanged(listener)
     }
 
@@ -346,19 +393,32 @@ object Config {
 
     fun refreshManifestsIfDue() = refreshStaleManifestsInBackground()
 
-    @Synchronized
-    fun loadCatalogOffset(key: String, nowMs: Long = System.currentTimeMillis()): Int? {
-        val store = offsetPrefs ?: return null
+    fun loadCatalogOffsetEntry(key: String, nowMs: Long = System.currentTimeMillis()): Pair<Int, String?>? = synchronized(offsetLock) {
+        val store = offsetPrefs ?: return@synchronized null
         val map = readSavedOffsets(store, nowMs)
-        return map[key]?.offset
+        map[key]?.let { it.offset to it.fingerprint }
     }
 
-    @Synchronized
-    fun saveCatalogOffset(key: String, offset: Int, nowMs: Long = System.currentTimeMillis()) {
-        val store = offsetPrefs ?: return
-        val map = readSavedOffsets(store, nowMs).toMutableMap()
+    fun loadCatalogOffset(key: String, nowMs: Long = System.currentTimeMillis()): Int? =
+        loadCatalogOffsetEntry(key, nowMs)?.first
+
+    fun saveCatalogOffset(key: String, offset: Int, nowMs: Long = System.currentTimeMillis()) =
+        saveCatalogOffset(key, offset, null, nowMs)
+
+    fun saveCatalogOffset(
+        key: String,
+        offset: Int,
+        fingerprint: String?,
+        nowMs: Long = System.currentTimeMillis(),
+    ) = synchronized(offsetLock) {
+        val store = offsetPrefs ?: return@synchronized
+        val map = readSavedOffsets(store, nowMs)
         map.remove(key)
-        map[key] = SavedCatalogOffset(offset = offset.coerceAtLeast(0), savedAtMs = nowMs)
+        map[key] = SavedCatalogOffset(
+            offset = offset.coerceAtLeast(0),
+            savedAtMs = nowMs,
+            fingerprint = fingerprint,
+        )
         while (map.size > CATALOG_OFFSET_MAX_ENTRIES) {
             val eldest = map.keys.firstOrNull() ?: break
             map.remove(eldest)
@@ -366,30 +426,37 @@ object Config {
         store.edit().putString(CATALOG_OFFSETS_KEY, Json.toJson(map)).apply()
     }
 
-    @Synchronized
-    fun removeCatalogOffset(key: String, nowMs: Long = System.currentTimeMillis()) {
-        val store = offsetPrefs ?: return
-        val map = readSavedOffsets(store, nowMs).toMutableMap()
+    fun removeCatalogOffset(key: String, nowMs: Long = System.currentTimeMillis()) = synchronized(offsetLock) {
+        val store = offsetPrefs ?: return@synchronized
+        val map = readSavedOffsets(store, nowMs)
         if (map.remove(key) != null) {
             store.edit().putString(CATALOG_OFFSETS_KEY, Json.toJson(map)).apply()
         }
     }
 
     private fun readSavedOffsets(store: SharedPreferences, nowMs: Long): LinkedHashMap<String, SavedCatalogOffset> {
-        val raw = store.getString(CATALOG_OFFSETS_KEY, null) ?: return linkedMapOf()
-        val parsed = runCatching {
-            Json.mapper.readValue(
-                raw,
-                object : com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, SavedCatalogOffset>>() {},
-            )
-        }.getOrNull() ?: return linkedMapOf()
-        val valid = linkedMapOf<String, SavedCatalogOffset>()
-        parsed.forEach { (key, entry) ->
+        val base = if (cachedOffsetStore === store && cachedOffsets != null) {
+            cachedOffsets!!
+        } else {
+            val raw = store.getString(CATALOG_OFFSETS_KEY, null)
+            val parsed = if (raw == null) linkedMapOf() else runCatching {
+                Json.mapper.readValue(
+                    raw,
+                    object : com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, SavedCatalogOffset>>() {},
+                )
+            }.getOrNull() ?: linkedMapOf()
+            cachedOffsetStore = store
+            cachedOffsets = parsed
+            parsed
+        }
+        val iterator = base.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next().value
             val age = nowMs - entry.savedAtMs
-            if (age in 0L..CATALOG_OFFSET_TTL_MS && entry.offset > 0) {
-                valid[key] = entry
+            if (age !in 0L..CATALOG_OFFSET_TTL_MS || entry.offset <= 0) {
+                iterator.remove()
             }
         }
-        return valid
+        return base
     }
 }

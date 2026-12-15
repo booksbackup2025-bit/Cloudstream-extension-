@@ -2,9 +2,11 @@ package com.multistremio
 
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.ClipboardManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -274,7 +276,7 @@ internal fun shell(
                 letterSpacing = 0.11f
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (!headerBadge.isNullOrBlank()) {
-                addView(statusBadge(ctx, colors, headerBadge, StatusTone.Accent))
+                addView(statusBadge(ctx, colors, headerBadge, StatusTone.Accent, tagValue = "shell.header-badge"))
             }
         }
         addView(topMetaRow)
@@ -360,6 +362,31 @@ internal fun addFooter(
         setOnClickListener { onClick() }
     })
     root.addView(footer)
+}
+
+internal fun updateShellHeaderBadge(root: View?, value: String) {
+    val badge = root?.findViewWithTag<TextView>("shell.header-badge") ?: return
+    badge.text = value
+}
+
+internal fun applySwitchTintCompat(sw: Switch, on: Boolean, colors: Palette) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+        sw.thumbTintList = ColorStateList.valueOf(if (on) colors.accent else colors.secondary)
+        sw.trackTintList = ColorStateList.valueOf(withAlpha(if (on) colors.accent else colors.secondary, 90))
+    }
+}
+
+internal fun cappedMenuHeight(
+    ctx: Context,
+    preferredMaxDp: Int,
+    contentEstimateDp: Int? = null,
+    chromeReserveDp: Int = 220,
+): Int {
+    val screenH = ctx.resources.displayMetrics.heightPixels
+    val minListPx = minOf(dp(ctx, 120), (screenH * 0.28f).toInt().coerceAtLeast(dp(ctx, 72)))
+    val available = (screenH - dp(ctx, chromeReserveDp)).coerceAtLeast(minListPx)
+    val maxPx = minOf(dp(ctx, preferredMaxDp), available)
+    return if (contentEstimateDp != null) minOf(maxPx, dp(ctx, contentEstimateDp)) else maxPx
 }
 
 internal fun window(dialog: AlertDialog, ctx: Context) {
@@ -546,6 +573,7 @@ internal fun searchBarWithClear(
     }
     clearBtn = iconButton(ctx, colors, SettingsIcons.CLOSE, "Clear search", colors.secondary, Color.TRANSPARENT, 36) {
         input.setText("")
+        input.requestFocus()
     }.apply {
         visibility = if (initialQuery.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -591,8 +619,22 @@ internal object SettingsDialogHost {
     fun consumeNextMenuSearch(): String = nextMenuSearch.orEmpty().also { nextMenuSearch = null }
     private var dialog: Dialog? = null
     private var container: FrameLayout? = null
+    private var appContext: Context? = null
+    private var configCallbacks: ComponentCallbacks? = null
 
     internal fun currentScreenRoot(): View? = stack.lastOrNull()?.root
+
+    private fun applyDialogWindowLayout(hostDialog: Dialog, ctx: Context) {
+        hostDialog.window?.let { window ->
+            window.setBackgroundDrawableResource(android.R.color.transparent)
+            val density = ctx.resources.displayMetrics.density
+            val width = minOf(
+                (560 * density + 0.5f).toInt(),
+                ctx.resources.displayMetrics.widthPixels - (24 * density + 0.5f).toInt(),
+            )
+            window.setLayout(width.coerceAtLeast(1), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
 
     private fun findScroll(root: View): ScrollView? {
         if (root is ScrollView) return root
@@ -694,6 +736,33 @@ internal object SettingsDialogHost {
         entry.searchText = findSearch(entry.root)?.text?.toString().orEmpty()
     }
 
+    private fun registerConfigCallbacks(ctx: Context) {
+        if (configCallbacks != null) return
+        val app = ctx.applicationContext ?: return
+        val callbacks = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                val hostDialog = dialog ?: return
+                if (!hostDialog.isShowing) return
+                val hostCtx = container?.context ?: app
+                applyDialogWindowLayout(hostDialog, hostCtx)
+            }
+
+            override fun onLowMemory() = Unit
+        }
+        runCatching {
+            app.registerComponentCallbacks(callbacks)
+            appContext = app
+            configCallbacks = callbacks
+        }
+    }
+
+    private fun unregisterConfigCallbacks() {
+        val callbacks = configCallbacks ?: return
+        runCatching { appContext?.unregisterComponentCallbacks(callbacks) }
+        configCallbacks = null
+        appContext = null
+    }
+
     private fun ensureDialog(ctx: Context) {
         if (dialog?.isShowing == true && container != null) return
         val frame = FrameLayout(ctx)
@@ -710,6 +779,7 @@ internal object SettingsDialogHost {
         }
         dialog = hostDialog
         container = frame
+        registerConfigCallbacks(ctx)
     }
 
     private fun render(ctx: Context) {
@@ -720,7 +790,17 @@ internal object SettingsDialogHost {
         entry.root.parent?.let { parent ->
             (parent as? ViewGroup)?.removeView(entry.root)
         }
-        frame.addView(entry.root, FrameLayout.LayoutParams(
+        // Fallback outer scroll guarantees footers stay reachable on compact landscape viewports.
+        val outerScroll = ScrollView(ctx).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            tag = "settings.outer-scroll"
+            addView(entry.root, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        }
+        frame.addView(outerScroll, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ))
@@ -731,14 +811,9 @@ internal object SettingsDialogHost {
             scroll.post { scroll.scrollTo(0, entry.scrollY.coerceAtLeast(0)) }
         }
         val hostDialog = dialog
-        if (hostDialog != null && !hostDialog.isShowing) {
-            hostDialog.show()
-            hostDialog.window?.let { window ->
-                window.setBackgroundDrawableResource(android.R.color.transparent)
-                val density = ctx.resources.displayMetrics.density
-                val width = minOf((560 * density + 0.5f).toInt(), ctx.resources.displayMetrics.widthPixels - (24 * density + 0.5f).toInt())
-                window.setLayout(width.coerceAtLeast(1), ViewGroup.LayoutParams.WRAP_CONTENT)
-            }
+        if (hostDialog != null) {
+            if (!hostDialog.isShowing) hostDialog.show()
+            applyDialogWindowLayout(hostDialog, ctx)
         }
     }
 
@@ -785,6 +860,7 @@ internal object SettingsDialogHost {
     }
 
     fun dismiss() {
+        unregisterConfigCallbacks()
         dialog?.dismiss()
         dialog = null
         container = null
@@ -907,12 +983,10 @@ internal fun settingMenu(
                         isChecked = item.checked ?: false
                         isClickable = true
                         isFocusable = true
-                        thumbTintList = ColorStateList.valueOf(if (isChecked) colors.accent else colors.secondary)
-                        trackTintList = ColorStateList.valueOf(withAlpha(if (isChecked) colors.accent else colors.secondary, 90))
+                        applySwitchTintCompat(this, isChecked, colors)
                         contentDescription = "${item.title}, ${if (isChecked) "on" else "off"}"
                         setOnCheckedChangeListener { _, checked ->
-                            thumbTintList = ColorStateList.valueOf(if (checked) colors.accent else colors.secondary)
-                            trackTintList = ColorStateList.valueOf(withAlpha(if (checked) colors.accent else colors.secondary, 90))
+                            applySwitchTintCompat(this, checked, colors)
                             contentDescription = "${item.title}, ${if (checked) "on" else "off"}"
                             row.contentDescription = "${item.title}, ${if (checked) "on" else "off"}"
                             val onToggle = item.onToggle
@@ -993,7 +1067,7 @@ internal fun settingMenu(
     }
 
     val rowViews = items.map { item -> makeRow(item) to item }
-    val globalRows = globalSearchItems.map { item -> makeRow(item) to item }
+    val builtGlobalRows = arrayOfNulls<View>(globalSearchItems.size)
     var activeCategory = categories.firstOrNull() ?: "All"
     var currentQuery = ""
     val categoryButtons = linkedMapOf<String, TextView>()
@@ -1022,28 +1096,36 @@ internal fun settingMenu(
         }
     }
 
+    fun matchesSearch(item: SettingItem, query: String): Boolean {
+        val keywords = item.searchKeywords.ifEmpty { listOfNotNull(item.title, item.summary, item.valueLabel) }
+        return keywords.any { it.contains(query, ignoreCase = true) }
+    }
+
     fun render(filter: String = currentQuery) {
         currentQuery = filter
         list.removeAllViews()
         val searching = filter.isNotBlank()
         categoryStrip?.visibility = if (searching) View.GONE else View.VISIBLE
 
-        val baseRows = if (searching && globalRows.isNotEmpty()) {
-            rowViews + globalRows
-        } else if (!searching && categories.isNotEmpty() && activeCategory != "All") {
-            rowViews.filter { (_, item) ->
+        val matchingLocal = when {
+            searching -> rowViews.filter { (_, item) -> matchesSearch(item, filter) }
+            categories.isNotEmpty() && activeCategory != "All" -> rowViews.filter { (_, item) ->
                 (item.category ?: item.section).equals(activeCategory, ignoreCase = true)
             }
-        } else {
-            rowViews
-        }
+            else -> rowViews
+        }.map { (row, item) -> Triple(row, item, false) }
 
-        val matching = baseRows.filter { (_, item) ->
-            if (!searching) true else {
-                val keywords = item.searchKeywords.ifEmpty { listOfNotNull(item.title, item.summary, item.valueLabel) }
-                keywords.any { it.contains(filter, ignoreCase = true) }
+        val matchingGlobal = if (searching && globalSearchItems.isNotEmpty()) {
+            globalSearchItems.mapIndexedNotNull { index, item ->
+                if (!matchesSearch(item, filter)) null
+                else {
+                    val row = builtGlobalRows[index] ?: makeRow(item).also { builtGlobalRows[index] = it }
+                    Triple(row, item, true)
+                }
             }
-        }
+        } else emptyList()
+
+        val matching = matchingLocal + matchingGlobal
 
         if (!searching && heroView != null && (categories.isEmpty() || activeCategory == "All")) {
             (heroView.parent as? ViewGroup)?.removeView(heroView)
@@ -1073,9 +1155,9 @@ internal fun settingMenu(
         var currentSection: String? = null
         var currentCard: LinearLayout? = null
 
-        matching.forEach { (row, item) ->
+        matching.forEach { (row, item, isGlobal) ->
             (row.parent as? ViewGroup)?.removeView(row)
-            val section = if (searching && globalRows.isNotEmpty() && item !in items) "MATCHING SETTINGS" else item.section
+            val section = if (isGlobal) "MATCHING SETTINGS" else item.section
             if (section == "Overview" && !searching) {
                 currentCard = null
                 currentSection = null
@@ -1180,11 +1262,9 @@ internal fun settingMenu(
     }
 
     render(initialSearch)
-    val maxScrollHeight = (ctx.resources.displayMetrics.heightPixels * 0.62f).toInt()
-        .coerceAtLeast(dp(ctx, 260))
     root.addView(scroll, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        minOf(maxScrollHeight, dp(ctx, 480)),
+        cappedMenuHeight(ctx, 480),
     ))
     addFooter(
         ctx = ctx,
@@ -1372,7 +1452,9 @@ internal fun multi(
         check to label
     }
 
-    fun render(query: String = "") {
+    var activeQuery = ""
+    fun render(query: String = activeQuery) {
+        activeQuery = query
         list.removeAllViews()
         val matching = checks.filter { (_, label) -> label.contains(query, ignoreCase = true) }
         if (matching.isEmpty()) {
@@ -1408,7 +1490,8 @@ internal fun multi(
                 background = rounded(ctx, colors.surfaceTinted, withAlpha(colors.accent, 60))
                 isFocusable = true
                 setOnClickListener {
-                    checks.forEach { (c, _) -> c.isChecked = true }
+                    checks.filter { (_, label) -> activeQuery.isBlank() || label.contains(activeQuery, ignoreCase = true) }
+                        .forEach { (c, _) -> c.isChecked = true }
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(ctx, 6)
@@ -1418,7 +1501,8 @@ internal fun multi(
                 background = rounded(ctx, colors.surfaceElevated, colors.cardStroke)
                 isFocusable = true
                 setOnClickListener {
-                    checks.forEach { (c, _) -> c.isChecked = false }
+                    checks.filter { (_, label) -> activeQuery.isBlank() || label.contains(activeQuery, ignoreCase = true) }
+                        .forEach { (c, _) -> c.isChecked = false }
                 }
             })
         }
@@ -1435,7 +1519,7 @@ internal fun multi(
     }
     root.addView(scroll, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        minOf(dp(ctx, 430), dp(ctx, maxOf(72, labels.size * 54))),
+        cappedMenuHeight(ctx, 430, maxOf(72, labels.size * 54)),
     ))
     addFooter(ctx, root, "Save", { onSave(state.toList()) }, "Cancel", backFn)
     SettingsDialogHost.show(ctx, "multi:$title", root, onCancel)
@@ -1453,15 +1537,19 @@ internal fun keywordList(
     onCancel: (() -> Unit)? = null,
     onSave: (MutableList<String>) -> Unit,
 ) {
-    prompt(ctx, title, description, initial, false, onCancel) { value ->
-        val keywords = parseCsv(value)
-        val invalid = StreamFilter.invalidRegexPatterns(keywords)
-        if (invalid.isNotEmpty()) {
-            toast(ctx, "Invalid regular expression: ${invalid.first()}. Nothing was saved.")
-            keywordList(ctx, title, description, value, onCancel, onSave)
-        } else {
-            onSave(keywords)
-        }
+    prompt(
+        ctx = ctx,
+        title = title,
+        message = description,
+        initial = initial,
+        numeric = false,
+        onCancel = onCancel,
+        validate = { value ->
+            val invalid = StreamFilter.invalidRegexPatterns(parseCsv(value))
+            if (invalid.isNotEmpty()) "Invalid regular expression: ${invalid.first()}." else null
+        },
+    ) { value ->
+        onSave(parseCsv(value))
     }
 }
 internal fun onOff(b: Boolean) = if (b) "ON" else "OFF"

@@ -120,9 +120,7 @@ internal fun settingsPage(
     onSecondaryFooter: (() -> Unit)? = null,
     build: (body: LinearLayout, colors: Palette) -> Unit,
 ) {
-    // A search routed here from the hub is meaningless on a page without a search box. Consume it
-    // so it cannot leak into the next searchable menu.
-    SettingsDialogHost.consumeNextMenuSearch()
+    val focusQuery = SettingsDialogHost.consumeNextMenuSearch().trim()
     val colors = palette(ctx)
     val root = shell(
         ctx = ctx,
@@ -135,7 +133,12 @@ internal fun settingsPage(
     if (showRefreshNotice) HomeRefreshNotice.addTo(ctx, root)
     val body = vertical(ctx)
     build(body, colors)
-    val maxHeight = (ctx.resources.displayMetrics.heightPixels * PAGE_MAX_HEIGHT_FRACTION).toInt()
+    val screenHeight = ctx.resources.displayMetrics.heightPixels
+    val minHeightPx = minOf(dp(ctx, 120), (screenHeight * 0.28f).toInt().coerceAtLeast(dp(ctx, 72)))
+    val maxHeight = minOf(
+        (screenHeight * PAGE_MAX_HEIGHT_FRACTION).toInt(),
+        (screenHeight - dp(ctx, 200)).coerceAtLeast(minHeightPx),
+    )
     val scroll = MaxHeightScrollView(ctx, maxHeight).apply {
         isFillViewport = false
         tag = "settings.scroll"
@@ -151,6 +154,52 @@ internal fun settingsPage(
         onSecondary = onSecondaryFooter,
     )
     SettingsDialogHost.show(ctx, key, root, back)
+    if (focusQuery.isNotBlank()) {
+        val currentRoot = SettingsDialogHost.currentScreenRoot()
+        val activeScroll = currentRoot?.findViewWithTag<ScrollView>("settings.scroll") ?: scroll
+        findDeepLinkTarget(activeScroll, focusQuery)?.let { target ->
+            activeScroll.post {
+                val top = offsetTopRelativeTo(target, activeScroll)
+                activeScroll.scrollTo(0, (top - dp(ctx, 16)).coerceAtLeast(0))
+                findFirstFocusableView(target)?.requestFocus()
+            }
+        }
+    }
+}
+
+private fun findDeepLinkTarget(view: View, query: String): View? {
+    if (view is TextView) {
+        val textMatch = view.text?.toString()?.contains(query, ignoreCase = true) == true
+        val descMatch = view.contentDescription?.toString()?.contains(query, ignoreCase = true) == true
+        if (textMatch || descMatch) return view
+    }
+    if (view is ViewGroup) {
+        for (index in 0 until view.childCount) {
+            findDeepLinkTarget(view.getChildAt(index), query)?.let { return it }
+        }
+    }
+    return null
+}
+
+private fun findFirstFocusableView(view: View): View? {
+    var current: View? = view
+    while (current != null) {
+        if (current.isFocusable) return current
+        current = current.parent as? View
+    }
+    return null
+}
+
+private fun offsetTopRelativeTo(view: View, ancestor: ViewGroup): Int {
+    var top = 0
+    var current: View? = view
+    while (current != null && current !== ancestor) {
+        top += current.top
+        val parent = current.parent as? View ?: break
+        if (parent === ancestor) return top
+        current = parent
+    }
+    return 0
 }
 
 /** Small all-caps label above a group of rows. */
@@ -207,11 +256,9 @@ internal fun switchRow(
         isChecked = checked
         isFocusable = true
         contentDescription = "$title, ${if (checked) "on" else "off"}"
-        thumbTintList = ColorStateList.valueOf(if (checked) colors.accent else colors.secondary)
-        trackTintList = ColorStateList.valueOf(withAlpha(if (checked) colors.accent else colors.secondary, 90))
+        applySwitchTintCompat(this, checked, colors)
         setOnCheckedChangeListener { _, value ->
-            thumbTintList = ColorStateList.valueOf(if (value) colors.accent else colors.secondary)
-            trackTintList = ColorStateList.valueOf(withAlpha(if (value) colors.accent else colors.secondary, 90))
+            applySwitchTintCompat(this, value, colors)
             contentDescription = "$title, ${if (value) "on" else "off"}"
             row.contentDescription = "$title, ${if (value) "on" else "off"}"
             onToggle(value)
@@ -309,20 +356,14 @@ internal fun switchActionRow(
         addView(valueView, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dp(ctx, 4) })
         addView(chevronView(ctx, colors), LinearLayout.LayoutParams(dp(ctx, 16), dp(ctx, 16)))
     }
-    fun applySwitchTint(toggle: Switch, isOn: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-            toggle.thumbTintList = ColorStateList.valueOf(if (isOn) colors.accent else colors.secondary)
-            toggle.trackTintList = ColorStateList.valueOf(withAlpha(if (isOn) colors.accent else colors.secondary, 90))
-        }
-    }
     val toggle = Switch(ctx).apply {
         isChecked = checked
         isFocusable = true
         setPadding(dp(ctx, 8), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8))
         contentDescription = "$switchDescription, ${if (checked) "on" else "off"}"
-        applySwitchTint(this, checked)
+        applySwitchTintCompat(this, checked, colors)
         setOnCheckedChangeListener { _, enabled ->
-            applySwitchTint(this, enabled)
+            applySwitchTintCompat(this, enabled, colors)
             contentDescription = "$switchDescription, ${if (enabled) "on" else "off"}"
             onToggle(enabled) { newSummary, newValue ->
                 summaryView?.text = newSummary

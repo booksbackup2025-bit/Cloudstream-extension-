@@ -18,7 +18,13 @@ class CatalogOffsetPersistenceTest {
         Config.saveCatalogOffset(key, 60)
         assertEquals(60, Config.loadCatalogOffset(key))
 
+        Config.saveCatalogOffset(key, 80, "fp-page-2")
+        val entry = Config.loadCatalogOffsetEntry(key)
+        assertEquals(80, entry?.first)
+        assertEquals("fp-page-2", entry?.second)
+
         Config.removeCatalogOffset(key)
         assertNull(Config.loadCatalogOffset(key))
+        assertNull(Config.loadCatalogOffsetEntry(key))
     }
 }

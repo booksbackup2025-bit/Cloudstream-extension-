@@ -51,15 +51,17 @@ internal fun behaviorBody(
 ) {
     body.addView(sectionLabel(ctx, colors, "Subtitles").apply { setPadding(dp(ctx, 8), 0, 0, dp(ctx, 6)) })
     val subtitles = settingsCard(ctx, colors)
-    addCardRow(ctx, colors, subtitles, switchRow(
+    lateinit var subtitleLanguagesRow: View
+    val subtitleSwitch = switchRow(
         ctx, colors, "Fetch subtitles", "Ask subtitle addons for captions",
         settings.fetchSubtitles,
     ) { enabled ->
-        if (enabled != Config.settings.fetchSubtitles) {
+        if (enabled != Config.snapshot().fetchSubtitles) {
             saveSettings(ctx) { fetchSubtitles = enabled }
         }
-    })
-    lateinit var subtitleLanguagesRow: View
+        subtitleLanguagesRow.alpha = if (enabled) 1f else 0.55f
+    }
+    addCardRow(ctx, colors, subtitles, subtitleSwitch)
     subtitleLanguagesRow = valueRow(
         ctx, colors, "Languages", "Leave empty to accept every language",
         BehaviorOptions.subtitleLanguagesValue(settings.subtitleLanguages),
@@ -67,13 +69,14 @@ internal fun behaviorBody(
         stringListPicker(
             ctx, "Subtitle languages",
             "Select the subtitle languages to keep. Leave all unchecked to accept every language. Add custom for a regional tag.",
-            SettingsChoiceLists.languages, settings.subtitleLanguages,
+            SettingsChoiceLists.languages, Config.snapshot().subtitleLanguages,
             onCancel = again,
         ) { values ->
             saveSettings(ctx) { subtitleLanguages = values }
             updateValueRow(subtitleLanguagesRow, "Languages", BehaviorOptions.subtitleLanguagesValue(values))
+            again()
         }
-    }
+    }.apply { alpha = if (settings.fetchSubtitles) 1f else 0.55f }
     addCardRow(ctx, colors, subtitles, subtitleLanguagesRow)
     body.addView(subtitles)
 
@@ -89,6 +92,7 @@ internal fun behaviorBody(
             saveSettings(ctx) { timeoutSec = preset }
             updateControlValue(timeoutBlock, "Addon timeout", BehaviorOptions.timeoutValueLabel(preset))
             updateSegmentedControl(ctx, colors, timeoutSegment, timeoutOptions, index)
+            updateShellHeaderBadge(SettingsDialogHost.currentScreenRoot(), "${preset}s timeout")
         } else {
             boundedNumber(
                 ctx, "Custom request timeout", Config.snapshot().timeoutSec, 5, 180,
@@ -98,6 +102,7 @@ internal fun behaviorBody(
                 saveSettings(ctx) { timeoutSec = value }
                 updateControlValue(timeoutBlock, "Addon timeout", BehaviorOptions.timeoutValueLabel(value))
                 updateSegmentedControl(ctx, colors, timeoutSegment, timeoutOptions, BehaviorOptions.timeoutIndex(value))
+                again()
             }
         }
     }
@@ -161,7 +166,7 @@ internal fun behaviorBody(
         ctx, colors, rowTitleOptions, BehaviorOptions.rowTitleIndex(settings.rowTitleMode),
     ) { index ->
         val mode = BehaviorOptions.rowTitleMode(index)
-        if (mode != Config.settings.rowTitleMode.uppercase()) {
+        if (mode != Config.snapshot().rowTitleMode.uppercase()) {
             saveSettings(ctx) { rowTitleMode = mode }
             HomeRefreshNotice.mark()
         }

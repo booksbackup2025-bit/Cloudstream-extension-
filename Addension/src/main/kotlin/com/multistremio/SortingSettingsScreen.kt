@@ -248,7 +248,7 @@ internal object SortingSettingsScreen {
         refreshNumbers()
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            minOf(dp(ctx, 460), dp(ctx, maxOf(170, ordered.size * 68))),
+            cappedMenuHeight(ctx, 460, maxOf(170, ordered.size * 68)),
         ))
         addFooter(ctx, root, "Save order", {
             val ids = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String }
