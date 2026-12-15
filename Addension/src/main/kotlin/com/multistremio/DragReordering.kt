@@ -123,7 +123,7 @@ internal fun installDragReordering(
         scroll.requestDisallowInterceptTouchEvent(false)
     }
 
-    edgeScroller = object : Runnable {
+    val scroller = object : Runnable {
         override fun run() {
             if (!tracking || !dragging || edgeDirection == 0) return
             val before = scroll.scrollY
@@ -136,6 +136,7 @@ internal fun installDragReordering(
             }
         }
     }
+    edgeScroller = scroller
 
     // The direction is updated on every move and reused while the list auto-scrolls.
     handle.setOnTouchListener { _, event ->
@@ -170,8 +171,8 @@ internal fun installDragReordering(
                             event.rawY > position[1] + scroll.height - edge -> 1
                             else -> 0
                         }
-                        edgeScroller?.let(handle::removeCallbacks)
-                        if (edgeDirection != 0) edgeScroller?.let { handle.postDelayed(it, 16L) }
+                        handle.removeCallbacks(scroller)
+                        if (edgeDirection != 0) handle.postDelayed(scroller, 16L)
                     }
                 }
                 true

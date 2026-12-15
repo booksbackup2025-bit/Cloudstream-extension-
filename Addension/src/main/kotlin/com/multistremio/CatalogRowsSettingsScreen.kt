@@ -582,7 +582,7 @@ internal object CatalogRowsSettingsScreen {
             }
         }
 
-        applyRequestedPosition = apply@{ key, restoreFocus ->
+        val applyPosition: (String, Boolean) -> Boolean = apply@{ key, restoreFocus ->
             if (applyingPosition) return@apply true
             val input = orderInputsByKey[key] ?: return@apply true
             applyingPosition = true
@@ -628,15 +628,17 @@ internal object CatalogRowsSettingsScreen {
                 applyingPosition = false
             }
         }
+        applyRequestedPosition = applyPosition
 
-        commitFocusedPosition = commit@{
+        val commitPosition: () -> Boolean = commit@{
             val focusedEntry = orderInputsByKey.entries.firstOrNull { it.value.hasFocus() } ?: return@commit true
             val (key, focusedInput) = focusedEntry
             pendingPositionKey = null
-            val ok = applyRequestedPosition?.invoke(key, false) ?: true
+            val ok = applyPosition(key, false)
             if (ok) focusedInput.clearFocus() else focusedInput.requestFocus()
             ok
         }
+        commitFocusedPosition = commitPosition
 
         val (searchBarContainer, _) = searchBarWithClear(ctx, "Search homepage rows", colors, initialSearch) { query ->
             activeQuery = query.trim()
@@ -701,7 +703,7 @@ internal object CatalogRowsSettingsScreen {
             cappedMenuHeight(ctx, 460, maxOf(190, minOf(rows.size, pageSize) * 74 + 170), chromeReserveDp = 240),
         ))
         addFooter(ctx, root, "Done", {
-            if (commitFocusedPosition?.invoke() != false) {
+            if (commitPosition()) {
                 MainMenuSettingsScreen.show(ctx)
             }
         })

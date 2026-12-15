@@ -27,8 +27,9 @@ internal fun number(
         validate = { value ->
             val parsed = value.toIntOrNull()
             when {
-                value.isNotBlank() && parsed == null -> "That number is invalid or too large."
-                parsed != null && parsed < 0 -> "Enter 0 or a positive whole number."
+                value.isBlank() -> "Enter 0 or a positive whole number."
+                parsed == null -> "That number is invalid or too large."
+                parsed < 0 -> "Enter 0 or a positive whole number."
                 else -> null
             }
         },

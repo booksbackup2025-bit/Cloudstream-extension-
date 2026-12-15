@@ -309,15 +309,16 @@ class SettingsDialogHostTest {
     fun behaviorSubtitleLanguagesAndCustomTimeoutReturnToBehaviorOnSave() {
         val ctx = RuntimeEnvironment.getApplication()
         val previous = Config.snapshot()
+        val clean = Settings()
         var againCalls = 0
         val body = vertical(ctx)
-        behaviorBody(ctx, palette(ctx), previous, body) { againCalls++ }
+        behaviorBody(ctx, palette(ctx), clean, body) { againCalls++ }
         val root = screenWithBody(ctx, body)
         try {
-            Config.replace(previous)
+            Config.replace(clean)
             SettingsDialogHost.show(ctx, "page:behavior", root)
 
-            findByDescription(root, "Languages, Every language")!!.performClick()
+            findByDescription(root, "Languages, All")!!.performClick()
             val pickerRoot = SettingsDialogHost.currentScreenRoot()!!
             assertTrue(SettingsDialogHost.isCurrent("string-picker:Subtitle languages"))
             findText(pickerRoot, "SAVE")!!.performClick()
@@ -421,7 +422,12 @@ class SettingsDialogHostTest {
             manifest = """{"id":"a2","name":"SourceTwo","version":"1.0","resources":["catalog"],"types":["movie"],"catalogs":[$addon2Catalogs]}""",
         )
         try {
-            ExternalHomeRowsCache.loadAsync {}
+            ExternalHomeRowsCache.loadAsync()
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (ExternalHomeRowsCache.snapshotIfFresh() == null && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10L)
+            }
+            assertTrue("ExternalHomeRowsCache should warm before opening homepage rows", ExternalHomeRowsCache.snapshotIfFresh() != null)
             Config.replace(Settings(addons = mutableListOf(addon1, addon2)))
             CatalogRowsSettingsScreen.show(ctx)
             val root = SettingsDialogHost.currentScreenRoot()!!
@@ -451,8 +457,8 @@ class SettingsDialogHostTest {
 
             findText(root, "Enabled")!!.performClick()
             assertEquals(View.GONE, alphaHandle.visibility)
-            val betaRow = findByDescription(root, "Beta, Disabled · catalogs · other · metadata · streams · subtitles")
-            assertFalse(betaRow?.visibility == View.VISIBLE)
+            val betaRow = findTag<View>(root, a2.id)
+            assertEquals(View.GONE, betaRow?.visibility)
         } finally {
             SettingsDialogHost.dismiss()
             Config.replace(previous)
@@ -466,7 +472,7 @@ class SettingsDialogHostTest {
         val initial = listOf(true, false, false, true, false, false, false, false)
         var saved: List<Boolean> = emptyList()
         try {
-            multi(ctx, "Pick items", labels, initial) { chosen -> saved = chosen }
+            multi(ctx, "Pick items add", labels, initial) { chosen -> saved = chosen }
             val root = SettingsDialogHost.currentScreenRoot()!!
             findTag<EditText>(root, "settings.search")!!.setText("Beta")
             findText(root, "All")!!.performClick()
@@ -477,7 +483,7 @@ class SettingsDialogHostTest {
                 saved,
             )
 
-            multi(ctx, "Pick items", labels, listOf(true, false, true, true, false, false, false, false)) { chosen -> saved = chosen }
+            multi(ctx, "Pick items clear", labels, listOf(true, false, true, true, false, false, false, false)) { chosen -> saved = chosen }
             val root2 = SettingsDialogHost.currentScreenRoot()!!
             findTag<EditText>(root2, "settings.search")!!.setText("Beta")
             findText(root2, "None")!!.performClick()
@@ -513,12 +519,23 @@ class SettingsDialogHostTest {
 
             number(ctx, "Max links", 5) { savedNumber = it }
             val numRoot = SettingsDialogHost.currentScreenRoot()!!
-            findTag<EditText>(numRoot, "settings.input")!!.setText("not-a-number")
+            val numInput = findTag<EditText>(numRoot, "settings.input")!!
+            numInput.setText("")
             findText(numRoot, "SAVE")!!.performClick()
             val numError = findTag<TextView>(numRoot, "settings.validation-error")!!
             assertEquals(View.VISIBLE, numError.visibility)
             assertSame(numRoot, SettingsDialogHost.currentScreenRoot())
             assertEquals(null, savedNumber)
+
+            numInput.setText("999999999999")
+            findText(numRoot, "SAVE")!!.performClick()
+            assertEquals(View.VISIBLE, numError.visibility)
+            assertEquals("That number is invalid or too large.", numError.text.toString())
+            assertEquals(null, savedNumber)
+
+            numInput.setText("12")
+            findText(numRoot, "SAVE")!!.performClick()
+            assertEquals(12, savedNumber)
         } finally {
             SettingsDialogHost.dismiss()
         }
@@ -537,6 +554,7 @@ class SettingsDialogHostTest {
 
             assertTrue(Config.snapshot().filter.allowedResolutions.isEmpty())
             assertTrue(containsText(root, "Any"))
+            assertFalse(containsText(root, "1 selected"))
         } finally {
             SettingsDialogHost.dismiss()
             Config.replace(previous)
