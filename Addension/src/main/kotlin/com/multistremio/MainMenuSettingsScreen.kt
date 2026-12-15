@@ -59,7 +59,7 @@ internal object MainMenuSettingsScreen {
             return LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER
-                minHeight = dp(ctx, 40)
+                minimumHeight = dp(ctx, 40)
                 setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 11), dp(ctx, 7))
                 val normal = RippleDrawable(
                     ColorStateList.valueOf(colors.ripple),

@@ -86,7 +86,7 @@ internal object HomeRefreshNotice {
                 minHeight = dp(ctx, 36)
                 gravity = Gravity.CENTER
                 setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6))
-                background = rounded(ctx, colors.surface, colors.cardStroke, 10)
+                background = cardDrawable(ctx, colors.surface, colors.cardStroke, 10)
                 isFocusable = true
                 setOnClickListener {
                     clear()
