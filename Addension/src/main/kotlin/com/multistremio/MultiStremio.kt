@@ -613,6 +613,7 @@ class MultiStremio : MainAPI() {
             if (subtitlesWereRequested) {
                 StreamDiagnostics.markSubtitleCompletion(diagnosticRunId, subAddons.size)
             }
+            val pendingSubtitles = mutableListOf<Pair<String, String>>()
             synchronized(callbackLock) {
                 for (subtitle in subtitles) {
                     val url = subtitle.url?.takeIf { it.isNotBlank() } ?: continue
@@ -623,15 +624,19 @@ class MultiStremio : MainAPI() {
                         continue
                     }
                     if (!sentSubs.add(url)) continue
-                    subtitleCallback(newSubtitleFile(label, url))
+                    pendingSubtitles += label to url
                 }
                 if (wantedSubs.isNotEmpty() && sentSubs.isEmpty() && fallbackSubs.isNotEmpty()) {
                     fallbackSubs.forEach { (url, label) ->
                         if (sentSubs.add(url)) {
-                            subtitleCallback(newSubtitleFile(label, url))
+                            pendingSubtitles += label to url
                         }
                     }
                 }
+            }
+            for ((label, url) in pendingSubtitles) {
+                val subFile = newSubtitleFile(label, url)
+                synchronized(callbackLock) { subtitleCallback(subFile) }
             }
 
             val finalEmittedLinks = synchronized(callbackLock) { emittedLinks }
@@ -689,6 +694,7 @@ class MultiStremio : MainAPI() {
         }
         // Timestamp immediately after the playable callback, before any inline subtitle work.
         StreamDiagnostics.markFirstPlayableLink(diagnosticRunId)
+        val inlineSubtitles = mutableListOf<Pair<String, String>>()
         synchronized(callbackLock) {
             for (s in p.raw.subtitles.orEmpty()) {
                 val su = s.url?.takeIf { it.isNotBlank() } ?: continue
@@ -699,8 +705,12 @@ class MultiStremio : MainAPI() {
                     continue
                 }
                 if (!sentSubs.add(su)) continue
-                subtitleCallback(newSubtitleFile(subLabel, su))
+                inlineSubtitles += subLabel to su
             }
+        }
+        for ((subLabel, su) in inlineSubtitles) {
+            val subFile = newSubtitleFile(subLabel, su)
+            synchronized(callbackLock) { subtitleCallback(subFile) }
         }
     }
 
