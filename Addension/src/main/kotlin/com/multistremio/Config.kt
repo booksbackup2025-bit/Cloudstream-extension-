@@ -170,16 +170,8 @@ object Config {
     private const val CATALOG_OFFSETS_KEY = "offsets_v1"
     private const val CATALOG_OFFSET_TTL_MS = 30L * 60L * 1_000L
     private const val CATALOG_OFFSET_MAX_ENTRIES = 128
-    const val CINEMETA_URL = "https://v3-cinemeta.strem.io"
     private const val DAILY_REFRESH_MS = 24L * 60 * 60 * 1000
     private const val WEEKLY_REFRESH_MS = 7L * DAILY_REFRESH_MS
-
-    // Small built-in copy so the home page works on first launch; replaced by the live manifest.
-    private const val CINEMETA_MANIFEST =
-        """{"id":"com.linvo.cinemeta","name":"Cinemeta","version":"3.0.0","resources":["catalog","meta"],""" +
-            """"types":["movie","series"],"idPrefixes":["tt"],"catalogs":[""" +
-            """{"type":"movie","id":"top","name":"Popular","extra":[{"name":"search"},{"name":"genre"},{"name":"skip"}]},""" +
-            """{"type":"series","id":"top","name":"Popular","extra":[{"name":"search"},{"name":"genre"},{"name":"skip"}]}]}"""
 
     private var prefs: SharedPreferences? = null
     private var offsetPrefs: SharedPreferences? = null
@@ -224,15 +216,6 @@ object Config {
         pruneManifestCache()
         if (!settings.seeded) {
             settings.seeded = true
-            if (settings.addons.isEmpty()) {
-                settings.addons.add(
-                    AddonConfig(
-                        id = idFor(CINEMETA_URL), url = CINEMETA_URL, name = "Cinemeta",
-                        useStreams = false, useSubtitles = false,
-                        manifest = CINEMETA_MANIFEST, manifestFetchedAt = 0L,
-                    ),
-                )
-            }
             save()
         }
         refreshStaleManifestsInBackground()

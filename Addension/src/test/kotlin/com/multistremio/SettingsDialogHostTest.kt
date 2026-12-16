@@ -581,6 +581,26 @@ class SettingsDialogHostTest {
         }
     }
 
+    @Test
+    fun freshConfigInitHasNoBuiltInAddons() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val previous = Config.snapshot()
+        val prefs = ctx.applicationContext.getSharedPreferences("multistremio", Context.MODE_PRIVATE)
+        val previousRaw = prefs.getString("settings_v1", null)
+        try {
+            prefs.edit().remove("settings_v1").commit()
+            Config.init(ctx)
+            assertTrue("Extension must not pre-install any built-in addons", Config.snapshot().addons.isEmpty())
+        } finally {
+            if (previousRaw == null) {
+                prefs.edit().remove("settings_v1").commit()
+            } else {
+                prefs.edit().putString("settings_v1", previousRaw).commit()
+            }
+            Config.replace(previous)
+        }
+    }
+
     private fun screenWithBody(ctx: android.content.Context, body: LinearLayout): LinearLayout {
         val root = vertical(ctx)
         val scroll = ScrollView(ctx)

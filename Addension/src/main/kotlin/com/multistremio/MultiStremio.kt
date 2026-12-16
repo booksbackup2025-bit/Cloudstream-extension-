@@ -44,7 +44,7 @@ private suspend fun <T, R> List<T>.boundedAmap(
  */
 class MultiStremio : MainAPI() {
     override var name = "Addension"
-    override var mainUrl = Config.CINEMETA_URL // never requested directly; only needed by the API
+    override var mainUrl = "https://addension.multistremio.invalid" // never requested directly; only needed by the API
     override var lang = "en"
     override val hasMainPage = true
     override val hasQuickSearch = false
