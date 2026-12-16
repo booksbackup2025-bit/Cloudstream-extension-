@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.Typeface
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -64,7 +65,11 @@ internal fun saveSettings(ctx: Context, update: Settings.() -> Unit) {
 }
 
 internal fun toastSaved(ctx: Context) {
-    Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+    } else {
+        settingsMainHandler.post { Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show() }
+    }
 }
 
 /** Brief in-app undo action for destructive changes. */

@@ -207,6 +207,7 @@ class PerAddonFilterTest {
         } finally {
             SettingsDialogHost.dismiss()
             Config.replace(previous)
+            HomeRefreshNotice.clear()
         }
     }
 

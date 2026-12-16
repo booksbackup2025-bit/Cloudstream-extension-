@@ -60,8 +60,13 @@ internal data class SettingItem(
     val category: String? = null,
 )
 
-internal fun toast(ctx: Context, message: String) =
-    settingsMainHandler.post { Toast.makeText(ctx, message, Toast.LENGTH_LONG).show() }
+internal fun toast(ctx: Context, message: String) {
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+        Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+    } else {
+        settingsMainHandler.post { Toast.makeText(ctx, message, Toast.LENGTH_LONG).show() }
+    }
+}
 
 internal object HomeRefreshNotice {
     @Volatile private var pending = false

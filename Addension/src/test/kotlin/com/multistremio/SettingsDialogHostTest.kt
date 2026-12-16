@@ -3,6 +3,7 @@ package com.multistremio
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -18,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.shadows.ShadowToast
 
 @RunWith(RobolectricTestRunner::class)
@@ -119,11 +121,12 @@ class SettingsDialogHostTest {
     fun behaviorSwitchUpdatesConfigWithoutRebuildingItsControl() {
         val ctx = RuntimeEnvironment.getApplication()
         val previous = Config.snapshot()
+        val clean = Settings()
         val body = vertical(ctx)
-        behaviorBody(ctx, palette(ctx), previous, body) {}
+        behaviorBody(ctx, palette(ctx), clean, body) {}
         val root = screenWithBody(ctx, body)
         try {
-            Config.replace(previous)
+            Config.replace(clean)
             SettingsDialogHost.show(ctx, "test:behavior-switch", root)
             val toggle = findSwitch(root, "Retry a failed addon once, off")
             assertTrue("Behavior switch should be visible", toggle != null)
@@ -185,6 +188,7 @@ class SettingsDialogHostTest {
         } finally {
             SettingsDialogHost.dismiss()
             Config.replace(previous)
+            HomeRefreshNotice.clear()
         }
     }
 
@@ -398,6 +402,7 @@ class SettingsDialogHostTest {
             FiltersSettingsScreen.show(ctx)
             val root = SettingsDialogHost.currentScreenRoot()!!
             findText(root, "1080p")!!.performClick()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
 
             assertEquals(listOf(1080), Config.snapshot().filter.allowedResolutions)
             assertEquals("Keep at least one resolution selected.", ShadowToast.getTextOfLatestToast())
