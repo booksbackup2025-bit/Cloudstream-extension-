@@ -58,6 +58,15 @@ jobs:
           cd src
           gradle testDebugUnitTest make makePluginsJson
 
+      - name: Upload unit test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: src/Addension/build/reports/tests/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Upload settings screenshots
         if: always()
         uses: actions/upload-artifact@v4

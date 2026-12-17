@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.utils.Qualities
 import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
+import java.util.Locale
 import java.util.concurrent.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -801,18 +802,21 @@ class MultiStremio : MainAPI() {
         return (fromYear ?: fromInfo)?.toIntOrNull()
     }
 
+    private fun resolveSubtitleLanguageName(code: String): String? {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) return null
+        return SubtitleHelper.fromTagToLanguageName(trimmed)
+            ?: Locale.forLanguageTag(trimmed.replace('_', '-'))
+                .getDisplayLanguage(Locale.ENGLISH)
+                .takeIf { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
+    }
+
     private fun subtitleName(code: String): String =
-        SubtitleHelper.fromTagToLanguageName(code)
-            ?: SubtitleHelper.fromTwoLettersToLanguage(code)
-            ?: SubtitleHelper.fromThreeLettersToLanguage(code)
-            ?: code
+        resolveSubtitleLanguageName(code) ?: code
 
     /** Canonicalize ISO codes, BCP-47 tags, display names and CloudStream language aliases. */
     private fun subtitleKey(code: String): String {
         val raw = code.trim()
-        val displayName = SubtitleHelper.fromTagToLanguageName(raw)
-            ?: SubtitleHelper.fromTwoLettersToLanguage(raw)
-            ?: SubtitleHelper.fromThreeLettersToLanguage(raw)
-        return Langs.normalize(displayName ?: raw)
+        return Langs.normalize(resolveSubtitleLanguageName(raw) ?: raw)
     }
 }

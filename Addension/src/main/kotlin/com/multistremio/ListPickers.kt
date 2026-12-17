@@ -11,15 +11,17 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.lagradost.cloudstream3.utils.SubtitleHelper
+import java.util.Locale
 
 internal data class StringListOption(val value: String, val label: String = value)
 
 internal object SettingsChoiceLists {
     val languages: List<StringListOption> = Langs.supportedCodes().map { code ->
         val name = SubtitleHelper.fromTagToLanguageName(code)
-            ?: SubtitleHelper.fromTwoLettersToLanguage(code)
-            ?: SubtitleHelper.fromThreeLettersToLanguage(code)
-            ?: code.uppercase()
+            ?: Locale.forLanguageTag(code)
+                .getDisplayLanguage(Locale.ENGLISH)
+                .takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+            ?: code.uppercase(Locale.ROOT)
         StringListOption(code, "$name ($code)")
     }
     val codecs = listOf("HEVC", "AV1", "AVC").map { StringListOption(it) }

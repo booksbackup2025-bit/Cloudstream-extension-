@@ -192,6 +192,7 @@ object Config {
     private val parsedCache = ConcurrentHashMap<String, Pair<String, Manifest?>>()
     private val manifestRefreshRunning = AtomicBoolean(false)
     private val persistGeneration = AtomicLong(0L)
+    private val persistWriteLock = Any()
     private val persistExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "multistremio-config-persist").apply { isDaemon = true }
     }
@@ -201,22 +202,32 @@ object Config {
         settingsChangeListener = listener
     }
 
+    internal fun awaitPersistence() {
+        runCatching { persistExecutor.submit {}.get() }
+    }
+
     fun init(context: Context) {
         val appCtx = context.applicationContext
-        prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val newOffsetPrefs = appCtx.getSharedPreferences(CATALOG_OFFSETS_PREFS, Context.MODE_PRIVATE)
-        offsetPrefs = newOffsetPrefs
-        synchronized(offsetLock) {
-            cachedOffsetStore = null
-            cachedOffsets = null
-        }
-        settings = runCatching {
-            Json.parse<Settings>(prefs?.getString(KEY, null))?.sanitized()
-        }.getOrNull() ?: Settings()
-        pruneManifestCache()
-        if (!settings.seeded) {
-            settings.seeded = true
-            save()
+        persistGeneration.incrementAndGet()
+        awaitPersistence()
+        synchronized(this) {
+            prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val newOffsetPrefs = appCtx.getSharedPreferences(CATALOG_OFFSETS_PREFS, Context.MODE_PRIVATE)
+            offsetPrefs = newOffsetPrefs
+            synchronized(offsetLock) {
+                cachedOffsetStore = null
+                cachedOffsets = null
+            }
+            settings = runCatching {
+                synchronized(persistWriteLock) {
+                    Json.parse<Settings>(prefs?.getString(KEY, null))?.sanitized()
+                }
+            }.getOrNull() ?: Settings()
+            pruneManifestCache()
+            if (!settings.seeded) {
+                settings.seeded = true
+                save()
+            }
         }
         refreshStaleManifestsInBackground()
         thread(start = true, isDaemon = true, name = "multistremio-backup-warmup") {
@@ -226,8 +237,10 @@ object Config {
 
     @Synchronized
     fun save() {
-        persistGeneration.incrementAndGet()
-        prefs?.edit()?.putString(KEY, Json.toJson(settings))?.apply()
+        synchronized(persistWriteLock) {
+            persistGeneration.incrementAndGet()
+            prefs?.edit()?.putString(KEY, Json.toJson(settings))?.apply()
+        }
     }
 
     /** Serializes and persists settings off the caller/UI thread while coalescing rapid edits. */
@@ -237,8 +250,10 @@ object Config {
         persistExecutor.execute {
             if (persistGeneration.get() != generation) return@execute
             val encoded = Json.toJson(snapshot)
-            if (persistGeneration.get() != generation) return@execute
-            targetPrefs.edit().putString(KEY, encoded).apply()
+            synchronized(persistWriteLock) {
+                if (persistGeneration.get() != generation) return@synchronized
+                targetPrefs.edit().putString(KEY, encoded).apply()
+            }
         }
     }
 

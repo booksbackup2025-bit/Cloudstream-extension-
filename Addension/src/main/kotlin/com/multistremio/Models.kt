@@ -11,124 +11,124 @@ import com.lagradost.cloudstream3.TvType
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Manifest(
-    @JsonProperty("id") val id: String? = null,
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("version") val version: String? = null,
-    @JsonProperty("description") val description: String? = null,
-    @JsonProperty("logo") val logo: String? = null,
+    @param:JsonProperty("id") val id: String? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("version") val version: String? = null,
+    @param:JsonProperty("description") val description: String? = null,
+    @param:JsonProperty("logo") val logo: String? = null,
     /** Either plain strings ("stream") or objects {name, types, idPrefixes}. */
-    @JsonProperty("resources") val resources: List<Any>? = null,
-    @JsonProperty("types") val types: List<String>? = null,
-    @JsonProperty("idPrefixes") val idPrefixes: List<String>? = null,
-    @JsonProperty("catalogs") val catalogs: List<ManifestCatalog>? = null,
+    @param:JsonProperty("resources") val resources: List<Any>? = null,
+    @param:JsonProperty("types") val types: List<String>? = null,
+    @param:JsonProperty("idPrefixes") val idPrefixes: List<String>? = null,
+    @param:JsonProperty("catalogs") val catalogs: List<ManifestCatalog>? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ManifestCatalog(
-    @JsonProperty("type") val type: String? = null,
-    @JsonProperty("id") val id: String? = null,
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("extra") val extra: List<ExtraProp>? = null,
+    @param:JsonProperty("type") val type: String? = null,
+    @param:JsonProperty("id") val id: String? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("extra") val extra: List<ExtraProp>? = null,
     /** Legacy form of `extra`. */
-    @JsonProperty("extraSupported") val extraSupported: List<String>? = null,
-    @JsonProperty("extraRequired") val extraRequired: List<String>? = null,
+    @param:JsonProperty("extraSupported") val extraSupported: List<String>? = null,
+    @param:JsonProperty("extraRequired") val extraRequired: List<String>? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ExtraProp(
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("isRequired") val isRequired: Boolean? = null,
-    @JsonProperty("options") val options: List<String>? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("isRequired") val isRequired: Boolean? = null,
+    @param:JsonProperty("options") val options: List<String>? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class MetaResponse(
-    @JsonProperty("meta") val meta: Meta? = null,
+    @param:JsonProperty("meta") val meta: Meta? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Meta(
-    @JsonProperty("id") val id: String? = null,
-    @JsonProperty("type") val type: String? = null,
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("poster") val poster: String? = null,
-    @JsonProperty("background") val background: String? = null,
-    @JsonProperty("logo") val logo: String? = null,
-    @JsonProperty("description") val description: String? = null,
-    @JsonProperty("releaseInfo") val releaseInfo: String? = null,
-    @JsonProperty("runtime") val runtime: String? = null,
+    @param:JsonProperty("id") val id: String? = null,
+    @param:JsonProperty("type") val type: String? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("poster") val poster: String? = null,
+    @param:JsonProperty("background") val background: String? = null,
+    @param:JsonProperty("logo") val logo: String? = null,
+    @param:JsonProperty("description") val description: String? = null,
+    @param:JsonProperty("releaseInfo") val releaseInfo: String? = null,
+    @param:JsonProperty("runtime") val runtime: String? = null,
     /** Sometimes a string, sometimes a number. */
-    @JsonProperty("imdbRating") val imdbRating: Any? = null,
-    @JsonProperty("year") val year: Any? = null,
-    @JsonProperty("genres") val genres: List<String>? = null,
-    @JsonProperty("genre") val genre: List<String>? = null,
-    @JsonProperty("cast") val cast: List<String>? = null,
-    @JsonProperty("trailers") val trailers: List<MetaTrailer>? = null,
-    @JsonProperty("trailerStreams") val trailerStreams: List<MetaTrailerStream>? = null,
-    @JsonProperty("videos") val videos: List<Video>? = null,
+    @param:JsonProperty("imdbRating") val imdbRating: Any? = null,
+    @param:JsonProperty("year") val year: Any? = null,
+    @param:JsonProperty("genres") val genres: List<String>? = null,
+    @param:JsonProperty("genre") val genre: List<String>? = null,
+    @param:JsonProperty("cast") val cast: List<String>? = null,
+    @param:JsonProperty("trailers") val trailers: List<MetaTrailer>? = null,
+    @param:JsonProperty("trailerStreams") val trailerStreams: List<MetaTrailerStream>? = null,
+    @param:JsonProperty("videos") val videos: List<Video>? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class MetaTrailer(
-    @JsonProperty("source") val source: String? = null,
-    @JsonProperty("type") val type: String? = null,
+    @param:JsonProperty("source") val source: String? = null,
+    @param:JsonProperty("type") val type: String? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class MetaTrailerStream(
-    @JsonProperty("ytId") val ytId: String? = null,
-    @JsonProperty("title") val title: String? = null,
+    @param:JsonProperty("ytId") val ytId: String? = null,
+    @param:JsonProperty("title") val title: String? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Video(
-    @JsonProperty("id") val id: String? = null,
-    @JsonProperty("title") val title: String? = null,
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("season") val season: Int? = null,
-    @JsonProperty("episode") val episode: Int? = null,
-    @JsonProperty("number") val number: Int? = null,
-    @JsonProperty("released") val released: String? = null,
-    @JsonProperty("thumbnail") val thumbnail: String? = null,
-    @JsonProperty("overview") val overview: String? = null,
-    @JsonProperty("description") val description: String? = null,
+    @param:JsonProperty("id") val id: String? = null,
+    @param:JsonProperty("title") val title: String? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("season") val season: Int? = null,
+    @param:JsonProperty("episode") val episode: Int? = null,
+    @param:JsonProperty("number") val number: Int? = null,
+    @param:JsonProperty("released") val released: String? = null,
+    @param:JsonProperty("thumbnail") val thumbnail: String? = null,
+    @param:JsonProperty("overview") val overview: String? = null,
+    @param:JsonProperty("description") val description: String? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class RawSubtitle(
-    @JsonProperty("id") val id: String? = null,
-    @JsonProperty("url") val url: String? = null,
-    @JsonProperty("lang") val lang: String? = null,
+    @param:JsonProperty("id") val id: String? = null,
+    @param:JsonProperty("url") val url: String? = null,
+    @param:JsonProperty("lang") val lang: String? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class RawStream(
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("title") val title: String? = null,
-    @JsonProperty("description") val description: String? = null,
-    @JsonProperty("url") val url: String? = null,
-    @JsonProperty("ytId") val ytId: String? = null,
-    @JsonProperty("externalUrl") val externalUrl: String? = null,
-    @JsonProperty("infoHash") val infoHash: String? = null,
-    @JsonProperty("fileIdx") val fileIdx: Int? = null,
-    @JsonProperty("sources") val sources: List<String>? = null,
-    @JsonProperty("subtitles") val subtitles: List<RawSubtitle>? = null,
-    @JsonProperty("behaviorHints") val behaviorHints: BehaviorHints? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("title") val title: String? = null,
+    @param:JsonProperty("description") val description: String? = null,
+    @param:JsonProperty("url") val url: String? = null,
+    @param:JsonProperty("ytId") val ytId: String? = null,
+    @param:JsonProperty("externalUrl") val externalUrl: String? = null,
+    @param:JsonProperty("infoHash") val infoHash: String? = null,
+    @param:JsonProperty("fileIdx") val fileIdx: Int? = null,
+    @param:JsonProperty("sources") val sources: List<String>? = null,
+    @param:JsonProperty("subtitles") val subtitles: List<RawSubtitle>? = null,
+    @param:JsonProperty("behaviorHints") val behaviorHints: BehaviorHints? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class BehaviorHints(
-    @JsonProperty("filename") val filename: String? = null,
-    @JsonProperty("videoSize") val videoSize: Any? = null, // number or numeric string
-    @JsonProperty("bingeGroup") val bingeGroup: String? = null,
-    @JsonProperty("notWebReady") val notWebReady: Boolean? = null,
-    @JsonProperty("proxyHeaders") val proxyHeaders: ProxyHeaders? = null,
-    @JsonProperty("headers") val headers: Map<String, String>? = null,
+    @param:JsonProperty("filename") val filename: String? = null,
+    @param:JsonProperty("videoSize") val videoSize: Any? = null, // number or numeric string
+    @param:JsonProperty("bingeGroup") val bingeGroup: String? = null,
+    @param:JsonProperty("notWebReady") val notWebReady: Boolean? = null,
+    @param:JsonProperty("proxyHeaders") val proxyHeaders: ProxyHeaders? = null,
+    @param:JsonProperty("headers") val headers: Map<String, String>? = null,
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ProxyHeaders(
-    @JsonProperty("request") val request: Map<String, String>? = null,
+    @param:JsonProperty("request") val request: Map<String, String>? = null,
 )
 
 // ---------------------------------------------------------------------------------------------
@@ -138,35 +138,35 @@ data class ProxyHeaders(
 
 /** Points at an external installed extension homepage row; stored as MainPageData.data. */
 data class ExternalPageRef(
-    @JsonProperty("key") val key: String = "",
+    @param:JsonProperty("key") val key: String = "",
 )
 
 /** Points at a catalog entry; stored as the SearchResponse url. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class ItemRef(
-    @JsonProperty("a") val a: String? = null, // addon id the entry came from
-    @JsonProperty("t") val t: String? = null, // stremio type
-    @JsonProperty("i") val i: String? = null, // stremio id
-    @JsonProperty("n") val n: String? = null, // name (fallback if no meta addon answers)
-    @JsonProperty("p") val p: String? = null, // poster (fallback)
-    @JsonProperty("o") val otherSource: Boolean = false, // do not mix in unrelated metadata providers
-    @JsonProperty("x") val otherMeta: MetaPreview? = null, // small catalog-owned metadata fallback
+    @param:JsonProperty("a") val a: String? = null, // addon id the entry came from
+    @param:JsonProperty("t") val t: String? = null, // stremio type
+    @param:JsonProperty("i") val i: String? = null, // stremio id
+    @param:JsonProperty("n") val n: String? = null, // name (fallback if no meta addon answers)
+    @param:JsonProperty("p") val p: String? = null, // poster (fallback)
+    @param:JsonProperty("o") val otherSource: Boolean = false, // do not mix in unrelated metadata providers
+    @param:JsonProperty("x") val otherMeta: MetaPreview? = null, // small catalog-owned metadata fallback
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class MetaPreview(
-    @JsonProperty("name") val name: String? = null,
-    @JsonProperty("poster") val poster: String? = null,
-    @JsonProperty("background") val background: String? = null,
-    @JsonProperty("logo") val logo: String? = null,
-    @JsonProperty("description") val description: String? = null,
-    @JsonProperty("releaseInfo") val releaseInfo: String? = null,
-    @JsonProperty("runtime") val runtime: String? = null,
-    @JsonProperty("imdbRating") val imdbRating: Any? = null,
-    @JsonProperty("year") val year: Any? = null,
-    @JsonProperty("genres") val genres: List<String>? = null,
-    @JsonProperty("genre") val genre: List<String>? = null,
-    @JsonProperty("cast") val cast: List<String>? = null,
+    @param:JsonProperty("name") val name: String? = null,
+    @param:JsonProperty("poster") val poster: String? = null,
+    @param:JsonProperty("background") val background: String? = null,
+    @param:JsonProperty("logo") val logo: String? = null,
+    @param:JsonProperty("description") val description: String? = null,
+    @param:JsonProperty("releaseInfo") val releaseInfo: String? = null,
+    @param:JsonProperty("runtime") val runtime: String? = null,
+    @param:JsonProperty("imdbRating") val imdbRating: Any? = null,
+    @param:JsonProperty("year") val year: Any? = null,
+    @param:JsonProperty("genres") val genres: List<String>? = null,
+    @param:JsonProperty("genre") val genre: List<String>? = null,
+    @param:JsonProperty("cast") val cast: List<String>? = null,
 )
 
 fun Meta.toPreview(): MetaPreview = MetaPreview(
@@ -204,19 +204,19 @@ fun MetaPreview.toMeta(id: String, type: String): Meta = Meta(
 /** Points at something playable; stored as the loadLinks `data` string. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class StreamRef(
-    @JsonProperty("t") val t: String? = null, // stremio type
-    @JsonProperty("i") val i: String? = null, // id to request streams for (video id for series)
-    @JsonProperty("m") val m: String? = null, // parent meta id
-    @JsonProperty("s") val s: Int? = null,
-    @JsonProperty("e") val e: Int? = null,
+    @param:JsonProperty("t") val t: String? = null, // stremio type
+    @param:JsonProperty("i") val i: String? = null, // id to request streams for (video id for series)
+    @param:JsonProperty("m") val m: String? = null, // parent meta id
+    @param:JsonProperty("s") val s: Int? = null,
+    @param:JsonProperty("e") val e: Int? = null,
 )
 
 /** Points at one catalog on one addon; stored as MainPageData.data. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class CatalogRef(
-    @JsonProperty("a") val a: String? = null,
-    @JsonProperty("t") val t: String? = null,
-    @JsonProperty("c") val c: String? = null,
+    @param:JsonProperty("a") val a: String? = null,
+    @param:JsonProperty("t") val t: String? = null,
+    @param:JsonProperty("c") val c: String? = null,
 )
 
 /**

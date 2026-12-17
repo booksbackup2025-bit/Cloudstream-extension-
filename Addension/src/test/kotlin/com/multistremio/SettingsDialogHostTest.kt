@@ -353,7 +353,7 @@ class SettingsDialogHostTest {
             Config.replace(custom)
             FormatterSettingsScreen.show(ctx)
             val root = SettingsDialogHost.currentScreenRoot()!!
-            findText(root, "Information to show")!!.performClick()
+            findByDescription(root, "Information to show, ${StreamFormatFields.defaultOrder.size} fields")!!.performClick()
 
             val multiRoot = SettingsDialogHost.currentScreenRoot()!!
             assertTrue(SettingsDialogHost.isCurrent("multi:Information to display"))
@@ -588,6 +588,7 @@ class SettingsDialogHostTest {
         val prefs = ctx.applicationContext.getSharedPreferences("multistremio", Context.MODE_PRIVATE)
         val previousRaw = prefs.getString("settings_v1", null)
         try {
+            Config.awaitPersistence()
             prefs.edit().remove("settings_v1").commit()
             Config.init(ctx)
             assertTrue("Extension must not pre-install any built-in addons", Config.snapshot().addons.isEmpty())

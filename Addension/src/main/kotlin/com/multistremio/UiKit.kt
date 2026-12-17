@@ -869,6 +869,7 @@ internal object SettingsDialogHost {
         dialog?.dismiss()
         dialog = null
         container = null
+        nextMenuSearch = null
         stack.clear()
     }
 
