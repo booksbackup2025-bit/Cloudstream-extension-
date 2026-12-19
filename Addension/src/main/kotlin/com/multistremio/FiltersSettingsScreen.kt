@@ -1078,6 +1078,8 @@ internal object FiltersSettingsScreen {
                         onControlChanged()
                     }
                 }
+                titleView.setOnClickListener { card.performClick() }
+                titleView.isFocusable = false
                 resCardsMap[opt.res] = card
                 resBadgesMap[opt.res] = badgeView
                 resChecksMap[opt.res] = checkView

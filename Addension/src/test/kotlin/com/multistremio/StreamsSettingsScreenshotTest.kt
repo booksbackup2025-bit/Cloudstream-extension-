@@ -81,6 +81,7 @@ class StreamsSettingsScreenshotTest {
     }
 
     private fun assertSegmentLabelsFit(view: View) {
+        if (view.visibility == View.GONE) return
         if (view is TextView && (view.tag as? String)?.startsWith("segmented-option:") == true) {
             val requiredWidth = view.paint.measureText(view.text.toString()) + view.paddingLeft + view.paddingRight
             assertTrue("Segment label '${view.text}' is clipped", view.width >= requiredWidth)
