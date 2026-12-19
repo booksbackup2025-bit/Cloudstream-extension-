@@ -51,7 +51,7 @@ internal object FiltersSettingsScreen {
         val allowed = settings.filter.allowedResolutions
         return when {
             allowed.isEmpty() || allowed.size == RES_OPTIONS.size -> "All Qualities"
-            allowed.size == 1 -> RES_OPTIONS.firstOrNull { it.res == allowed[0] }?.chipLabel ?: "${allowed[0]}p"
+            allowed.size == 1 -> "${RES_OPTIONS.firstOrNull { it.res == allowed[0] }?.chipLabel ?: "${allowed[0]}p"} only"
             else -> "${allowed.size} qualities"
         }
     }
