@@ -278,15 +278,39 @@ class MultiStremio : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
     ): Boolean {
-        val ref = Json.parse<StreamRef>(data) ?: return false
+        val ref = Json.parse<StreamRef>(data)
+        if (ref == null) {
+            val runId = StreamDiagnostics.begin()
+            StreamDiagnostics.record(
+                runId, "Addension", "StreamRef", 0L, "INVALID_STREAM_REF", 0,
+                errorType = if (data.isBlank()) "BlankData" else "UnparseableJson",
+            )
+            StreamDiagnostics.finish(runId, 0, 0, 0, 0, 0)
+            return false
+        }
         val type = ref.t ?: "movie"
-        val id = ref.i ?: return false
+        val id = ref.i?.takeIf { it.isNotBlank() }
+        if (id == null) {
+            val runId = StreamDiagnostics.begin()
+            StreamDiagnostics.record(
+                runId, "Addension", "StreamRef", 0L, "MISSING_STREAM_ID", 0,
+                errorType = "Type_${type.take(24)}",
+            )
+            StreamDiagnostics.finish(runId, 0, 0, 0, 0, 0)
+            return false
+        }
         val settings = Config.snapshot()
         val diagnosticRunId = StreamDiagnostics.begin()
         val requestStartedNanos = System.nanoTime()
 
         val streamAddons = settings.addons.withIndex()
             .filter { (_, a) -> a.enabled && a.useStreams && Config.manifestOf(a)?.supports("stream", type, id) == true }
+        if (streamAddons.isEmpty()) {
+            StreamDiagnostics.record(
+                diagnosticRunId, "Addension", "Routing", 0L, "NO_MATCHING_STREAM_ADDON", 0,
+                errorType = "Type_${type.take(24)}_Enabled_${settings.addons.count { it.enabled && it.useStreams }}",
+            )
+        }
         val subAddons = if (settings.fetchSubtitles) {
             settings.addons.filter { a ->
                 a.enabled && a.useSubtitles && Config.manifestOf(a)?.supports("subtitles", type, id) == true
@@ -315,12 +339,23 @@ class MultiStremio : MainAPI() {
                                 retryOnce = settings.retryFailedAddonOnce,
                             )
                             val parseStarted = System.nanoTime()
+                            var parseErrors = 0
+                            var lastParseErrorType: String? = null
                             val parsed = raw.mapNotNull { stream ->
                                 try {
                                     StreamParser.parsed(index, addon.name, stream, addon.id)
-                                } catch (_: Exception) {
+                                } catch (e: Exception) {
+                                    parseErrors++
+                                    lastParseErrorType = e.javaClass.simpleName
                                     null
                                 }
+                            }
+                            if (parseErrors > 0) {
+                                StreamDiagnostics.record(
+                                    diagnosticRunId, addon.name, "Parse", 0L,
+                                    "PARSE_ERROR", parseErrors,
+                                    errorType = lastParseErrorType,
+                                )
                             }
                             StreamDiagnostics.recordStage(
                                 diagnosticRunId, "parse",
@@ -333,8 +368,13 @@ class MultiStremio : MainAPI() {
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         // One malformed addon must not discard valid results from other addons.
+                        StreamDiagnostics.record(
+                            diagnosticRunId, addon.name, "Streams", 0L,
+                            "PIPELINE_ERROR", 0,
+                            errorType = e.javaClass.simpleName,
+                        )
                         emptyList()
                     }
                     StreamDiagnostics.recordStreamAddonCompleted(diagnosticRunId)

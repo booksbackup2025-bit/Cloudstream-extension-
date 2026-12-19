@@ -327,6 +327,22 @@ internal object DiagnosticsSettingsScreen {
             appendLine("Additional subtitle wait: ${snapshot.subtitleWaitMs} ms")
             appendLine("Subtitle requests started after lookup start: ${snapshot.timeToSubtitleRequestsStartedMs?.let { "$it ms" } ?: "not recorded"}")
             appendLine("Subtitle completion after lookup start: ${snapshot.timeToSubtitleCompletionMs?.let { "$it ms" } ?: "not recorded"}")
+            val f = currentConfig.filter
+            appendLine(
+                "Filter: res=${if (f.allowedResolutions.isEmpty()) "any" else f.allowedResolutions.joinToString(",")}, " +
+                    "hideCam=${f.hideCam}, hideMagnets=${f.hideMagnets}, hideUncached=${f.hideUncachedDebrid}, " +
+                    "hevc=${f.hevcMode}, hdr=${f.hdrMode}, minMb=${f.minSizeMb}, maxGb=${f.maxSizeGb}, " +
+                    "strictSize=${f.strictSize}, minSeed=${f.minSeeders}, strictSeed=${f.strictSeeders}, " +
+                    "langs=${if (f.requireLanguages.isEmpty()) "any" else f.requireLanguages.joinToString(",")}, " +
+                    "strictLang=${f.strictLanguage}, maxPerAddon=${f.maxPerAddon}, maxTotal=${f.maxTotal}, " +
+                    "excl=${f.excludeKeywords.size}, req=${f.requireKeywords.size}",
+            )
+            if (filterImpact != null && filterImpact.reasons.isNotEmpty()) {
+                val reasonsText = filterImpact.reasons.entries
+                    .sortedByDescending { it.value }
+                    .joinToString(", ") { "${it.key}=${it.value}" }
+                appendLine("Hidden reasons: $reasonsText")
+            }
             snapshot.requests.forEach { item ->
                 appendLine("${item.addonName} | ${item.resource} | ${item.displayStatus()} | ${item.elapsedMs} ms | queue wait ${item.queueWaitMs} ms")
             }
