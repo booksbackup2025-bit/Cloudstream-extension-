@@ -142,7 +142,7 @@ internal fun settingsPage(
     val minHeightPx = minOf(dp(ctx, 120), (screenHeight * 0.28f).toInt().coerceAtLeast(dp(ctx, 72)))
     val maxHeight = minOf(
         (screenHeight * PAGE_MAX_HEIGHT_FRACTION).toInt(),
-        (screenHeight - dp(ctx, 200)).coerceAtLeast(minHeightPx),
+        (screenHeight - dp(ctx, 270)).coerceAtLeast(minHeightPx),
     )
     val scroll = MaxHeightScrollView(ctx, maxHeight).apply {
         isFillViewport = false

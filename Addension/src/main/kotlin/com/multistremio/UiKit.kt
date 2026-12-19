@@ -20,7 +20,9 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.CheckBox
 import android.widget.EditText
@@ -34,6 +36,7 @@ import android.widget.TextView
 import android.view.inputmethod.InputMethodManager
 import android.widget.Toast
 import java.net.URL
+import kotlin.math.abs
 
 internal val settingsMainHandler = Handler(Looper.getMainLooper())
 
@@ -387,7 +390,7 @@ internal fun cappedMenuHeight(
     ctx: Context,
     preferredMaxDp: Int,
     contentEstimateDp: Int? = null,
-    chromeReserveDp: Int = 220,
+    chromeReserveDp: Int = 280,
 ): Int {
     val screenH = ctx.resources.displayMetrics.heightPixels
     val minListPx = minOf(dp(ctx, 120), (screenH * 0.28f).toInt().coerceAtLeast(dp(ctx, 72)))
@@ -618,6 +621,59 @@ private data class SettingsScreenEntry(
  * Owns one visible settings dialog. Navigating swaps its content and keeps a small in-memory
  * back stack, so moving between menus no longer dismisses and recreates Android dialogs.
  */
+/**
+ * Outer fallback ScrollView that yields vertical drags to any scrollable inner ScrollView under the
+ * pointer so nested settings lists never lock up or refuse to scroll.
+ */
+private class NonStealingOuterScrollView(ctx: Context) : ScrollView(ctx) {
+    private val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+    private var downY = 0f
+    private var activeInnerScroll: ScrollView? = null
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = ev.y
+                activeInnerScroll = findScrollableChildAt(this, ev.x, ev.y)
+                super.onInterceptTouchEvent(ev)
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val inner = activeInnerScroll
+                if (inner != null && inner.isAttachedToWindow) {
+                    val dy = ev.y - downY
+                    if (abs(dy) < touchSlop) return false
+                    if (dy < 0f && inner.canScrollVertically(1)) return false
+                    if (dy > 0f && inner.canScrollVertically(-1)) return false
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                activeInnerScroll = null
+                return super.onInterceptTouchEvent(ev)
+            }
+            else -> return super.onInterceptTouchEvent(ev)
+        }
+    }
+
+    private fun findScrollableChildAt(group: ViewGroup, x: Float, y: Float): ScrollView? {
+        for (i in group.childCount - 1 downTo 0) {
+            val child = group.getChildAt(i)
+            if (child.visibility != View.VISIBLE) continue
+            val localX = x + group.scrollX - child.left
+            val localY = y + group.scrollY - child.top
+            if (localX < 0f || localX > child.width || localY < 0f || localY > child.height) continue
+            if (child is ScrollView) {
+                findScrollableChildAt(child, localX, localY)?.let { return it }
+                if (child.canScrollVertically(1) || child.canScrollVertically(-1)) return child
+            } else if (child is ViewGroup) {
+                findScrollableChildAt(child, localX, localY)?.let { return it }
+            }
+        }
+        return null
+    }
+}
+
 internal object SettingsDialogHost {
     private val stack = mutableListOf<SettingsScreenEntry>()
     private var nextMenuSearch: String? = null
@@ -797,8 +853,9 @@ internal object SettingsDialogHost {
         entry.root.parent?.let { parent ->
             (parent as? ViewGroup)?.removeView(entry.root)
         }
-        // Fallback outer scroll guarantees footers stay reachable on compact landscape viewports.
-        val outerScroll = ScrollView(ctx).apply {
+        // Fallback outer scroll guarantees footers stay reachable on compact landscape viewports
+        // without stealing vertical drag gestures from inner ScrollViews (nested scrolling fix).
+        val outerScroll = NonStealingOuterScrollView(ctx).apply {
             isFillViewport = false
             isVerticalScrollBarEnabled = false
             tag = "settings.outer-scroll"

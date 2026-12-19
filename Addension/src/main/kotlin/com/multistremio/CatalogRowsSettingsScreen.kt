@@ -698,9 +698,14 @@ internal object CatalogRowsSettingsScreen {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ))
         }
+        val scrollHeight = if (rows.isEmpty()) {
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        } else {
+            cappedMenuHeight(ctx, 460, maxOf(190, minOf(rows.size, pageSize) * 74 + 170), chromeReserveDp = 330)
+        }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            cappedMenuHeight(ctx, 460, maxOf(190, minOf(rows.size, pageSize) * 74 + 170), chromeReserveDp = 240),
+            scrollHeight,
         ))
         addFooter(ctx, root, "Done", {
             if (commitPosition()) {
