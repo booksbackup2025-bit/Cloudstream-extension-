@@ -98,27 +98,41 @@ internal object SettingsSearchIndex {
             Triple("Strict seeders", "Strict seeders", listOf("unknown seeders", "torrent")),
             Triple("Exclude keywords", "Exclude keywords", listOf("block", "keywords", "regex")),
             Triple("Require keywords", "Require keywords", listOf("include", "keywords", "regex")),
-            Triple("Required languages", "Required languages", listOf("audio language", "Bengali", "English")),
-            Triple("Strict language", "Strict language", listOf("unknown language")),
             Triple("Maximum results per addon", "Maximum results per addon", listOf("limit")),
             Triple("Maximum results total", "Maximum results total", listOf("limit")),
             Triple("Universal filter per addon", "Universal filter per addon", listOf("addon filter", "universal filter", "enable", "disable", "toggle", "per addon")),
         )
         filters.forEach { (title, query, keywords) ->
-            add(title, "Filters", query, keywords, icon = "filter") { FiltersSettingsScreen.show(ctx) }
+            add(title, "Quality & Languages", query, keywords, icon = "filter") {
+                FiltersSettingsScreen.show(ctx, FiltersSettingsScreen.TAB_RESOLUTIONS)
+            }
         }
 
         val sorting = listOf(
             Triple("Sort order", "Ordering mode", listOf("quality", "seeders", "largest", "smallest")),
+            Triple("Show torrents", "Show torrents", listOf("torrent", "magnet", "vpn")),
             Triple("Cached links first", "Cached debrid links first", listOf("debrid", "premium")),
             Triple("Prefer keywords", "Prefer keywords", listOf("priority", "regex")),
-            Triple("Prefer languages", "Preferred languages", listOf("priority", "Bangla", "English")),
             Triple("Prefer video codecs", "Preferred video codecs", listOf("HEVC", "AV1", "AVC")),
             Triple("Prefer audio formats", "Preferred audio formats", listOf("Atmos", "TrueHD", "DTS-HD", "DD+", "AAC")),
             Triple("Use Addension's order instead of CloudStream's quality sorting", "Use Addension's order", listOf("resolution", "override")),
+            Triple("Addon priority order", "Addon priority order", listOf("provider order", "reorder")),
         )
         sorting.forEach { (title, query, keywords) ->
-            add(title, "Sorting", query, keywords, icon = "sort") { SortingSettingsScreen.show(ctx) }
+            add(title, "Playback & Order", query, keywords, icon = "play") {
+                FiltersSettingsScreen.show(ctx, FiltersSettingsScreen.TAB_PLAYBACK)
+            }
+        }
+
+        val languages = listOf(
+            Triple("Audio languages", "Audio Languages", listOf("audio language", "Hindi", "Bengali", "English", "Tamil")),
+            Triple("Strict language", "Also hide streams whose language is unknown", listOf("unknown language")),
+            Triple("Preferred languages", "Preferred Languages", listOf("priority", "Bangla", "Hindi", "English")),
+        )
+        languages.forEach { (title, query, keywords) ->
+            add(title, "Audio Languages", query, keywords, icon = "caption") {
+                FiltersSettingsScreen.show(ctx, FiltersSettingsScreen.TAB_LANGUAGES)
+            }
         }
 
         add("Request timeout", "Behavior · 5–180 seconds", "Addon timeout", listOf("Fast 10s", "Normal 30s", "Patient 60s"), icon = "bolt") {
@@ -164,8 +178,11 @@ internal object SettingsSearchIndex {
     }
 
     private fun breadcrumb(section: String, title: String): String = when {
-        section == "Filters" -> "Streams › Filters › $title"
-        section == "Sorting" -> "Streams › Sorting › $title"
+        section == "Quality & Languages" -> "Streams › Quality & Languages › $title"
+        section == "Playback & Order" -> "Streams › Quality & Languages › Playback & Order › $title"
+        section == "Audio Languages" -> "Streams › Quality & Languages › Audio Languages › $title"
+        section == "Filters" -> "Streams › Quality & Languages › $title"
+        section == "Sorting" -> "Streams › Quality & Languages › $title"
         section.startsWith("Custom link design") -> "Streams › Link design › $title"
         section.startsWith("Streams") -> "Streams › $title"
         section.startsWith("Homepage row") || section == "Sources" -> "Sources › ${if (section.startsWith("Homepage row")) "Homepage rows › " else ""}$title"

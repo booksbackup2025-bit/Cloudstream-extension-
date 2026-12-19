@@ -170,7 +170,7 @@ class MultiStremio : MainAPI() {
             Config.removeCatalogOffset(key)
         }
 
-        val items = if (repeatedPage) emptyList() else metas.mapNotNull { it.toSearchResponse(addon.id, type) }
+        val items = if (repeatedPage) emptyList() else metas.mapNotNull { it.toSearchResponse(addon.id, type, catalogKey = key) }
         return newHomePageResponse(request, items, hasNext)
     }
 
@@ -241,16 +241,16 @@ class MultiStremio : MainAPI() {
         }
 
         if (tvType == TvType.Live) {
-            return newLiveStreamLoadResponse(title, url, Json.toJson(StreamRef(type, metaId, metaId))) { decorate() }
+            return newLiveStreamLoadResponse(title, url, Json.toJson(StreamRef(type, metaId, metaId, catalogKey = ref.catalogKey))) { decorate() }
         }
         if (type == "movie" || (type != "series" && videos.isEmpty())) {
             val movieType = if (tvType == TvType.Anime) TvType.AnimeMovie else tvType
-            return newMovieLoadResponse(title, url, movieType, Json.toJson(StreamRef(type, metaId, metaId))) { decorate() }
+            return newMovieLoadResponse(title, url, movieType, Json.toJson(StreamRef(type, metaId, metaId, catalogKey = ref.catalogKey))) { decorate() }
         }
 
         val episodes = videos.mapIndexed { idx, v ->
             val episodeNumber = v.episode ?: v.number ?: (idx + 1)
-            val data = StreamRef(type, v.id, metaId, v.season, episodeNumber)
+            val data = StreamRef(type, v.id, metaId, v.season, episodeNumber, catalogKey = ref.catalogKey)
             newEpisode(data) {
                 val upcoming = isUpcoming(v.released?.take(10))
                 val episodeTitle = v.name?.takeIf { it.isNotBlank() }
@@ -349,23 +349,43 @@ class MultiStremio : MainAPI() {
             val allPlayable = ArrayList<ParsedStream>()
             val extractorJobs = ArrayList<Job>()
             val extractorLimiter = Semaphore(minOf(4, settings.maxParallelAddonRequests.coerceAtLeast(1)))
+            val catalogConfig = ref.catalogKey?.let { settings.catalogFilters[it] }
+            val (effectiveFilter, effectiveSort, catalogExtraFilter) =
+                resolveCatalogStreamRules(settings.filter, settings.sort, catalogConfig)
+            val catalogExtraPrepared = catalogExtraFilter?.let { StreamFilter.PreparedFilter(it) }
             val defaultAddonRule = AddonFilterRule()
             val addonLimits = settings.addonLimits()
-            val addonFilterRules = settings.addonFilterRules()
-            val universalPrepared = StreamFilter.PreparedFilter(settings.filter)
+            val addonFilterRules = when {
+                catalogConfig != null && !catalogConfig.useUniversalFilter && !catalogConfig.useCatalogFilter ->
+                    settings.addons.withIndex().associate { (index, addon) ->
+                        index to AddonFilterRule(
+                            useUniversalFilter = false,
+                            addonFilter = if (addon.useAddonFilter) addon.addonFilter else null,
+                        )
+                    }
+                catalogConfig != null && !catalogConfig.useUniversalFilter && catalogConfig.useCatalogFilter ->
+                    settings.addons.withIndex().associate { (index, addon) ->
+                        index to AddonFilterRule(
+                            useUniversalFilter = true,
+                            addonFilter = if (addon.useAddonFilter) addon.addonFilter else null,
+                        )
+                    }
+                else -> settings.addonFilterRules()
+            }
+            val universalPrepared = StreamFilter.PreparedFilter(effectiveFilter)
             val preparedAddonFilters = buildMap<Int, StreamFilter.PreparedFilter>(addonFilterRules.size) {
                 addonFilterRules.forEach { (addonIndex, rule) ->
                     rule.addonFilter?.let { put(addonIndex, StreamFilter.PreparedFilter(it)) }
                 }
             }
             val streamProcessor = IncrementalStreamProcessor(
-                filter = settings.filter,
-                sort = settings.sort,
+                filter = effectiveFilter,
+                sort = effectiveSort,
                 addonFilters = addonFilterRules,
                 preparedUniversal = universalPrepared,
                 preparedAddonFilters = preparedAddonFilters,
             )
-            val emissionTracker = StreamEmissionTracker(settings.filter, addonLimits, addonFilterRules)
+            val emissionTracker = StreamEmissionTracker(effectiveFilter, addonLimits, addonFilterRules)
             val wantedSubs = settings.subtitleLanguages.map { subtitleKey(it) }.toSet()
             val sentSubs = HashSet<String>()
             val fallbackSubs = LinkedHashMap<String, String>()
@@ -429,6 +449,9 @@ class MultiStremio : MainAPI() {
                     if (!StreamFilter.passes(stream, universalPrepared, rule, preparedAddonFilters[stream.addonIndex])) {
                         return@mapNotNull null
                     }
+                    if (catalogExtraPrepared != null && !StreamFilter.passes(stream, catalogExtraPrepared, defaultAddonRule, null)) {
+                        return@mapNotNull null
+                    }
                     if (!emissionTracker.tryTakeExternal(stream)) return@mapNotNull null
                     target
                 }
@@ -468,8 +491,8 @@ class MultiStremio : MainAPI() {
             suspend fun emitAvailablePlayable(reserveForPending: Boolean = true) {
                 val pipelineStarted = System.nanoTime()
                 val pendingAddons = (streamJobs.size - completedAddons).coerceAtLeast(0)
-                val reserveSlots = if (reserveForPending && pendingAddons > 0 && settings.filter.maxTotal > 1) {
-                    minOf(pendingAddons, settings.filter.maxTotal / 2)
+                val reserveSlots = if (reserveForPending && pendingAddons > 0 && effectiveFilter.maxTotal > 1) {
+                    minOf(pendingAddons, effectiveFilter.maxTotal / 2)
                 } else 0
                 val newLinks = streamProcessor.nextSortedBatch(emissionTracker, reserveGlobalSlots = reserveSlots)
                 StreamDiagnostics.recordStage(
@@ -482,6 +505,7 @@ class MultiStremio : MainAPI() {
                     emitStream(
                         stream, settings, sentSubs, fallbackSubs, wantedSubs, callbackLock,
                         subtitleCallback, callback, diagnosticRunId,
+                        overrideAppQuality = effectiveSort.overrideAppQuality,
                     )
                     synchronized(callbackLock) {
                         emitted = true
@@ -524,7 +548,9 @@ class MultiStremio : MainAPI() {
                     for (stream in result) {
                         if (stream.isDirect || stream.isMagnet) {
                             allPlayable += stream
-                            batchPlayable += stream
+                            if (catalogExtraPrepared == null || StreamFilter.passes(stream, catalogExtraPrepared, defaultAddonRule, null)) {
+                                batchPlayable += stream
+                            }
                         } else if (!stream.raw.ytId.isNullOrBlank() || !stream.raw.externalUrl.isNullOrBlank()) {
                             batchExternal += stream
                         }
@@ -665,9 +691,10 @@ class MultiStremio : MainAPI() {
         subtitleCallback: (SubtitleFile) -> Unit,
         callback: (ExtractorLink) -> Unit,
         diagnosticRunId: Long,
+        overrideAppQuality: Boolean = settings.sort.overrideAppQuality,
     ) {
         val label = StreamLabels.build(p, settings.detailedLabels, settings.streamFormat)
-        val quality = StreamLabels.linkQuality(p.info.resolution, settings.sort.overrideAppQuality)
+        val quality = StreamLabels.linkQuality(p.info.resolution, overrideAppQuality)
             ?: Qualities.Unknown.value
         val hints = p.raw.behaviorHints
         val headers = StreamRequestHeaders.from(hints)
@@ -762,6 +789,7 @@ class MultiStremio : MainAPI() {
         addonId: String,
         fallbackType: String,
         otherSource: Boolean = false,
+        catalogKey: String? = null,
     ): SearchResponse? {
         val metaId = id ?: return null
         val title = name ?: return null
@@ -771,6 +799,7 @@ class MultiStremio : MainAPI() {
                 addonId, t, metaId, title, poster,
                 otherSource = otherSource,
                 otherMeta = if (otherSource) toPreview() else null,
+                catalogKey = catalogKey,
             ),
         )
         val tvType = StremioMediaTypes.toCloudStream(t)

@@ -151,6 +151,7 @@ data class ItemRef(
     @param:JsonProperty("p") val p: String? = null, // poster (fallback)
     @param:JsonProperty("o") val otherSource: Boolean = false, // do not mix in unrelated metadata providers
     @param:JsonProperty("x") val otherMeta: MetaPreview? = null, // small catalog-owned metadata fallback
+    @param:JsonProperty("k") val catalogKey: String? = null, // homepage catalog row key for per-catalog filters
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
@@ -209,6 +210,7 @@ data class StreamRef(
     @param:JsonProperty("m") val m: String? = null, // parent meta id
     @param:JsonProperty("s") val s: Int? = null,
     @param:JsonProperty("e") val e: Int? = null,
+    @param:JsonProperty("k") val catalogKey: String? = null, // homepage catalog row key for per-catalog filters
 )
 
 /** Points at one catalog on one addon; stored as MainPageData.data. */

@@ -146,7 +146,26 @@ internal object SortingSettingsScreen {
             if (descending) "High first" else "Low first"
         }
 
-    private fun customOrderDialog(ctx: Context, initial: List<SortCriterionSetting>) {
+    private fun customOrderDialog(ctx: Context, initial: List<SortCriterionSetting>) =
+        showCustomOrderDialog(
+            ctx = ctx,
+            initial = initial,
+            onBack = { sortingPage(ctx) },
+            onSave = { result ->
+                saveSettings(ctx) {
+                    sort.customOrder = result.toMutableList()
+                    sort.preset = "CUSTOM"
+                }
+                sortingPage(ctx)
+            },
+        )
+
+    internal fun showCustomOrderDialog(
+        ctx: Context,
+        initial: List<SortCriterionSetting>,
+        onBack: () -> Unit,
+        onSave: (List<SortCriterionSetting>) -> Unit,
+    ) {
         val definitions = SortCriteria.all.associateBy { it.id }
         val ordered = initial.map { it.copy() }.toMutableList()
             .ifEmpty { SortCriteria.defaults() }
@@ -156,7 +175,7 @@ internal object SortingSettingsScreen {
             ctx = ctx,
             title = "Custom sort order",
             description = "Drag the grip or tap arrows to rank criteria. Tap the pill to reverse direction.",
-            backAction = { sortingPage(ctx) },
+            backAction = onBack,
             eyebrow = "ADDENSION  /  STREAMS",
             headerBadge = "${ordered.size} rules",
         )
@@ -256,15 +275,11 @@ internal object SortingSettingsScreen {
                 directions[id]?.let { SortCriterionSetting(id, it) }
             }
             if (result.size == SortCriteria.all.size && result.map { it.id }.toSet() == definitions.keys) {
-                saveSettings(ctx) {
-                    sort.customOrder = result.toMutableList()
-                    sort.preset = "CUSTOM"
-                }
-                sortingPage(ctx)
+                onSave(result)
             } else {
                 toast(ctx, "The custom order is incomplete. Nothing was saved.")
             }
-        }, "Cancel", { sortingPage(ctx) })
-        SettingsDialogHost.show(ctx, "sorting:custom-order", root) { sortingPage(ctx) }
+        }, "Cancel", onBack)
+        SettingsDialogHost.show(ctx, "sorting:custom-order", root, onBack)
     }
 }

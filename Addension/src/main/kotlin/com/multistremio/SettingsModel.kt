@@ -64,6 +64,7 @@ internal fun Settings.removeAddon(addonId: String): Boolean {
     val prefix = "$addonId|"
     catalogOrder.removeAll { it.startsWith(prefix) }
     customCatalogNames.keys.removeAll { it.startsWith(prefix) }
+    catalogFilters.keys.removeAll { it.startsWith(prefix) }
     return true
 }
 
@@ -72,6 +73,7 @@ internal fun Settings.removeExternalHomeRow(key: String): Boolean {
     if (!externalRows.removeAll { it.key == key }) return false
     catalogOrder.removeAll { it == key }
     customCatalogNames.remove(key)
+    catalogFilters.remove(key)
     return true
 }
 
@@ -198,6 +200,61 @@ fun SortSettings.deepCopy(): SortSettings = copy(
     preferAudio = preferAudio.toMutableList(),
     customOrder = customOrder.map { it.copy() }.toMutableList(),
 )
+
+private fun SortSettings.sanitizeInPlace() {
+    preset = if (preset.equals("CUSTOM", true)) "CUSTOM" else SortPreset.from(preset).name
+    preferKeywords = preferKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    preferLanguages = preferLanguages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    preferCodecs = preferCodecs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    preferAudio = preferAudio.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
+    val savedOrder = customOrder
+        .filter { it.id in SortCriteria.ids }
+        .distinctBy { it.id }
+        .map { it.copy() }
+        .toMutableList()
+    val presentCriteria = savedOrder.mapTo(mutableSetOf()) { it.id }
+    customOrder = (savedOrder + SortCriteria.defaults().filter { it.id !in presentCriteria })
+        .map { it.copy() }
+        .toMutableList()
+}
+
+data class CatalogFilterConfig(
+    var useUniversalFilter: Boolean = true,
+    var useCatalogFilter: Boolean = false,
+    var filter: FilterSettings = FilterSettings(),
+    var sort: SortSettings = SortSettings(),
+)
+
+fun CatalogFilterConfig.deepCopy(): CatalogFilterConfig = copy(
+    filter = filter.deepCopy(),
+    sort = sort.deepCopy(),
+)
+
+internal fun CatalogFilterConfig.statusLabel(): String = when {
+    useUniversalFilter && useCatalogFilter -> "Universal + custom"
+    useUniversalFilter -> "Universal"
+    useCatalogFilter -> "Catalog only"
+    else -> "Off"
+}
+
+/**
+ * Resolves the effective universal filter, sort order, and optional extra catalog filter rule
+ * for playback started from a specific homepage catalog row.
+ */
+internal fun resolveCatalogStreamRules(
+    universalFilter: FilterSettings,
+    universalSort: SortSettings,
+    catalogConfig: CatalogFilterConfig?,
+): Triple<FilterSettings, SortSettings, FilterSettings?> = when {
+    catalogConfig == null || (catalogConfig.useUniversalFilter && !catalogConfig.useCatalogFilter) ->
+        Triple(universalFilter, universalSort, null)
+    !catalogConfig.useUniversalFilter && catalogConfig.useCatalogFilter ->
+        Triple(catalogConfig.filter, catalogConfig.sort, null)
+    catalogConfig.useUniversalFilter && catalogConfig.useCatalogFilter ->
+        Triple(universalFilter, catalogConfig.sort, catalogConfig.filter)
+    else ->
+        Triple(FilterSettings(hideCam = false), universalSort, null)
+}
 
 /**
  * Computes the insertion slot among the remaining (non-dragged) row centers.
@@ -493,6 +550,8 @@ data class Settings(
     var filterPreset: String = "BALANCED",
     /** Optional user labels keyed by stable homepage-row identity. */
     var customCatalogNames: MutableMap<String, String> = mutableMapOf(),
+    /** Optional per-catalog Quality & Languages overrides keyed by stable homepage-row identity. */
+    var catalogFilters: MutableMap<String, CatalogFilterConfig> = mutableMapOf(),
     /** OFF, PREFIX or SUFFIX. */
     var rowTitleMode: String = "OFF",
     var seeded: Boolean = false,
@@ -540,6 +599,7 @@ fun Settings.snapshot(): Settings = copy(
     catalogOrder = catalogOrder.toMutableList(),
     externalRows = externalRows.map { it.copy() }.toMutableList(),
     customCatalogNames = customCatalogNames.toMutableMap(),
+    catalogFilters = catalogFilters.mapValues { (_, cfg) -> cfg.deepCopy() }.toMutableMap(),
     filter = filter.deepCopy(),
     sort = sort.copy(
         preferKeywords = sort.preferKeywords.toMutableList(),
@@ -589,21 +649,7 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
 
     filter.sanitizeInPlace()
 
-    sort.preset = if (sort.preset.equals("CUSTOM", true)) "CUSTOM" else SortPreset.from(sort.preset).name
-    sort.preferKeywords = sort.preferKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-    sort.preferLanguages = sort.preferLanguages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-    sort.preferCodecs = sort.preferCodecs.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-    sort.preferAudio = sort.preferAudio.map { it.trim() }.filter { it.isNotEmpty() }.distinct().toMutableList()
-    sort.customOrder = sort.customOrder
-        .filter { it.id in SortCriteria.ids }
-        .distinctBy { it.id }
-        .map { it.copy() }
-        .toMutableList()
-    val savedOrder = sort.customOrder
-    val presentCriteria = savedOrder.mapTo(mutableSetOf()) { it.id }
-    sort.customOrder = (savedOrder + SortCriteria.defaults().filter { it.id !in presentCriteria })
-        .map { it.copy() }
-        .toMutableList()
+    sort.sanitizeInPlace()
 
     val validDesignPresets = setOf("AUTO", "SIMPLE", "DETAILED", "COMPACT", "CUSTOM")
     streamFormat.designPreset = streamFormat.designPreset.uppercase(Locale.ROOT)
@@ -636,6 +682,14 @@ private fun Settings.sanitizeSettings(includeProfiles: Boolean): Settings {
     rowTitleMode = rowTitleMode.uppercase().takeIf { it in setOf("OFF", "PREFIX", "SUFFIX") } ?: "OFF"
     customCatalogNames = customCatalogNames.mapValues { it.value.trim() }
         .filterValues { it.isNotBlank() }.toMutableMap()
+    catalogFilters = catalogFilters
+        .filterKeys { it.isNotBlank() }
+        .mapValues { (_, cfg) ->
+            cfg.deepCopy().apply {
+                filter.sanitizeInPlace()
+                sort.sanitizeInPlace()
+            }
+        }.toMutableMap()
     if (includeProfiles) {
         if (profiles.isEmpty()) profiles["Default"] = profileSnapshot()
         profiles = profiles.entries.asSequence()

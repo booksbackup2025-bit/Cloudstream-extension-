@@ -231,7 +231,7 @@ internal fun addCardRow(ctx: Context, colors: Palette, card: LinearLayout, row: 
     card.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
 }
 
-private fun plainRipple(ctx: Context, colors: Palette, radiusDp: Int = 12): RippleDrawable {
+internal fun plainRipple(ctx: Context, colors: Palette, radiusDp: Int = 12): RippleDrawable {
     val mask = GradientDrawable().apply {
         setColor(Color.WHITE)
         cornerRadius = dp(ctx, radiusDp).toFloat()
@@ -239,7 +239,7 @@ private fun plainRipple(ctx: Context, colors: Palette, radiusDp: Int = 12): Ripp
     return RippleDrawable(ColorStateList.valueOf(colors.ripple), null, mask)
 }
 
-private fun focusAwareBackground(ctx: Context, colors: Palette, normal: Drawable, radiusDp: Int = 12): StateListDrawable =
+internal fun focusAwareBackground(ctx: Context, colors: Palette, normal: Drawable, radiusDp: Int = 12): StateListDrawable =
     StateListDrawable().apply {
         addState(intArrayOf(android.R.attr.state_focused), cardDrawable(ctx, colors.surfaceTinted, colors.accent, radiusDp).apply {
             setStroke(dp(ctx, 2), colors.accent)
