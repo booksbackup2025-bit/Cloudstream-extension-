@@ -872,7 +872,7 @@ internal object AddonsSettingsScreen {
                 "Customize Quality & Languages rules and universal filter toggle for this addon",
                 SettingItemType.Value,
                 valueLabel = FiltersSettingsScreen.addonFilterStatusLabel(a),
-                onClick = { FiltersSettingsScreen.showAddon(ctx, a) { again() } },
+                onClick = { FiltersSettingsScreen.showAddon(ctx, a, back = { again() }) },
                 section = "Limits & filtering",
                 icon = "filter",
                 searchKeywords = listOf("filter", "addon filter", "custom", "resolution", "keywords", "streams"),
