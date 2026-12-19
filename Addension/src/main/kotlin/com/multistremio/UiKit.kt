@@ -227,7 +227,9 @@ internal fun iconButton(
     sizeDp: Int = 44,
     onClick: () -> Unit,
 ): FrameLayout {
-    val path = SettingsIcons.ALL[iconName] ?: SettingsIcons.CHEVRON_RIGHT
+    val path = SettingsIcons.ALL[iconName]
+        ?: iconName.takeIf { it in SettingsIcons.ALL.values }
+        ?: SettingsIcons.CHEVRON_RIGHT
     return FrameLayout(ctx).apply {
         isClickable = true
         isFocusable = true

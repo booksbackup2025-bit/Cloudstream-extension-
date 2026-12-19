@@ -468,8 +468,18 @@ internal object FiltersSettingsScreen {
             maxPerAddonTitle = "Maximum results per addon",
             readFilter = { Config.snapshot().filter },
             readSort = { Config.snapshot().sort },
-            updateFilter = { update -> saveSettings(ctx) { filter.update() } },
-            updateSort = { update -> saveSettings(ctx) { sort.update() } },
+            updateFilter = { update ->
+                saveSettings(ctx) {
+                    filter.update()
+                    if (!filterPreset.equals("CUSTOM", ignoreCase = true)) filterPreset = "CUSTOM"
+                }
+            },
+            updateSort = { update ->
+                saveSettings(ctx) {
+                    sort.update()
+                    if (!filterPreset.equals("CUSTOM", ignoreCase = true)) filterPreset = "CUSTOM"
+                }
+            },
             onCancelNavigation = again,
             onControlChanged = { refreshIndicators() },
             onAfterDialogEdit = again,
@@ -1539,6 +1549,12 @@ internal object FiltersSettingsScreen {
                                     }
                                     rebuildPriorityRows()
                                 }
+                            }.apply {
+                                val canMoveUp = idx > 0
+                                isEnabled = canMoveUp
+                                isClickable = canMoveUp
+                                isFocusable = canMoveUp
+                                alpha = if (canMoveUp) 1f else 0.35f
                             }
                             val moveDown = iconButton(ctx, colors, SettingsIcons.ARROW_DOWN, "Move ${addon.name} down", colors.secondary, colors.surface, 32) {
                                 if (idx < orderedEnabled.lastIndex) {
@@ -1554,6 +1570,12 @@ internal object FiltersSettingsScreen {
                                     }
                                     rebuildPriorityRows()
                                 }
+                            }.apply {
+                                val canMoveDown = idx < orderedEnabled.lastIndex
+                                isEnabled = canMoveDown
+                                isClickable = canMoveDown
+                                isFocusable = canMoveDown
+                                alpha = if (canMoveDown) 1f else 0.35f
                             }
                             addView(moveUp, LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32)).apply { marginEnd = dp(ctx, 4) })
                             addView(moveDown, LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 32)))

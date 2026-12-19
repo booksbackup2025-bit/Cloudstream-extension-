@@ -1,5 +1,9 @@
-// Use an integer for version numbers; bump it on every release so CloudStream offers the update.
-version = 43
+// Base integer version; in CI, GITHUB_RUN_NUMBER is added so every build strictly increases the version
+// and CloudStream automatically offers updates without manual bumps. Override with -PpluginVersion=<int>.
+val baseVersion = 43
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.takeIf { it > 0 }
+version = providers.gradleProperty("pluginVersion").orNull?.toIntOrNull()
+    ?: if (ciRunNumber != null) baseVersion + ciRunNumber else baseVersion
 cloudstream {
     description = "Combine any number of Stremio addons: merged catalogs, separate search rows, metadata, " +
         "subtitles and streams, with filtering, sorting and a no-code visual stream-label designer. " +

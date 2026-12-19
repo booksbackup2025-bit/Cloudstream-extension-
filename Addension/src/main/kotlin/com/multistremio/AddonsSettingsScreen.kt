@@ -705,7 +705,7 @@ internal object AddonsSettingsScreen {
             ctx,
             colors,
             "Use universal filter",
-            "Apply the global Filters tab rules to this addon (on by default)",
+            "Apply the global Quality & Languages rules to this addon (on by default)",
             addon.useUniversalFilter,
         ) { enabled ->
             addon.useUniversalFilter = enabled
