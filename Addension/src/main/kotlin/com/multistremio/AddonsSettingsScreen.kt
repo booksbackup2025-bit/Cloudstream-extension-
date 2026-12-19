@@ -265,9 +265,14 @@ internal object AddonsSettingsScreen {
         }
 
         scroll.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val scrollHeight = if (addons.isEmpty()) {
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        } else {
+            cappedMenuHeight(ctx, 440, maxOf(160, addons.size * 76), chromeReserveDp = 340)
+        }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            cappedMenuHeight(ctx, 440, maxOf(120, addons.size * 76), chromeReserveDp = 240),
+            scrollHeight,
         ).apply { topMargin = dp(ctx, 2) })
         addFooter(ctx, root, "Add addon", { addAddon(ctx) }, "Test all", {
             checkAddonConnections(ctx, activeFilter) {

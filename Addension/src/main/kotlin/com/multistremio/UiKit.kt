@@ -1219,7 +1219,8 @@ internal fun settingMenu(
     }
 
     val initialSearch = SettingsDialogHost.consumeNextMenuSearch()
-    if (forceSearch || items.size >= 8 || globalSearchItems.isNotEmpty()) {
+    val showSearch = forceSearch || items.size >= 8 || globalSearchItems.isNotEmpty()
+    if (showSearch) {
         val (searchBar, _) = searchBarWithClear(ctx, "Search settings", colors, initialSearch) { query ->
             render(query)
         }
@@ -1235,12 +1236,12 @@ internal fun settingMenu(
             gravity = Gravity.CENTER_VERTICAL
         }
         categories.forEachIndexed { idx, cat ->
-            val chip = text(ctx, cat, 12f, colors.secondary).apply {
+            val chip = text(ctx, cat, 11.5f, colors.secondary).apply {
                 gravity = Gravity.CENTER
-                minHeight = dp(ctx, 36)
+                minHeight = dp(ctx, 34)
                 isClickable = true
                 isFocusable = true
-                setPadding(dp(ctx, 13), dp(ctx, 6), dp(ctx, 13), dp(ctx, 6))
+                setPadding(dp(ctx, 9), dp(ctx, 5), dp(ctx, 9), dp(ctx, 5))
                 setOnClickListener {
                     activeCategory = cat
                     refreshCategoryStyles()
@@ -1253,7 +1254,7 @@ internal fun settingMenu(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                if (idx < categories.lastIndex) marginEnd = dp(ctx, 6)
+                if (idx < categories.lastIndex) marginEnd = dp(ctx, 4)
             })
         }
         refreshCategoryStyles()
@@ -1268,9 +1269,12 @@ internal fun settingMenu(
     }
 
     render(initialSearch)
+    val menuChromeReserveDp = 290 +
+        (if (showSearch) 64 else 0) +
+        (if (categories.isNotEmpty()) 52 else 0)
     root.addView(scroll, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        cappedMenuHeight(ctx, 480),
+        cappedMenuHeight(ctx, 480, chromeReserveDp = menuChromeReserveDp),
     ))
     addFooter(
         ctx = ctx,
