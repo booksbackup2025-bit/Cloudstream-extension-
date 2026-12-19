@@ -110,7 +110,6 @@ internal object SettingsSearchIndex {
 
         val sorting = listOf(
             Triple("Sort order", "Ordering mode", listOf("quality", "seeders", "largest", "smallest")),
-            Triple("Show torrents", "Show torrents", listOf("torrent", "magnet", "vpn")),
             Triple("Cached links first", "Cached debrid links first", listOf("debrid", "premium")),
             Triple("Prefer keywords", "Prefer keywords", listOf("priority", "regex")),
             Triple("Prefer video codecs", "Preferred video codecs", listOf("HEVC", "AV1", "AVC")),

@@ -210,7 +210,6 @@ internal object FiltersSettingsScreen {
         val maxPerAddonBlock: View,
         val maxPerAddonChips: Map<Int, TextView>,
         val hideMagnetsSwitch: Switch?,
-        val showTorrentsSwitch: Switch?,
         val langHeaderBadge: TextView?,
         val langFilterChips: MutableMap<String, TextView>,
         val langOrderChips: MutableMap<String, TextView>,
@@ -576,12 +575,20 @@ internal object FiltersSettingsScreen {
         val tabResolutions = vertical(ctx)
         val tabPlayback = vertical(ctx)
         val tabLanguages = vertical(ctx)
+        val customSectionContainer = vertical(ctx)
+        lateinit var universalActiveCard: View
 
         fun showTab(index: Int) {
             activeTab = index
             tabResolutions.visibility = if (index == TAB_RESOLUTIONS) View.VISIBLE else View.GONE
             tabPlayback.visibility = if (index == TAB_PLAYBACK) View.VISIBLE else View.GONE
             tabLanguages.visibility = if (index == TAB_LANGUAGES) View.VISIBLE else View.GONE
+        }
+
+        fun applyUniversalVisibility(useUniversal: Boolean) {
+            universalActiveCard.visibility = if (useUniversal) View.VISIBLE else View.GONE
+            customToggleRow.visibility = if (useUniversal) View.GONE else View.VISIBLE
+            customSectionContainer.visibility = if (useUniversal) View.GONE else View.VISIBLE
         }
 
         fun saveAddon(block: AddonConfig.() -> Unit) {
@@ -593,6 +600,7 @@ internal object FiltersSettingsScreen {
             val currentIndex = currentSettings.addons.indexOfFirst { it.id == a.id }
             val currentAddon = if (currentIndex >= 0) currentSettings.addons[currentIndex] else a
             updateShellHeaderBadge(SettingsDialogHost.currentScreenRoot(), addonFilterStatusLabel(currentAddon))
+            applyUniversalVisibility(currentAddon.useUniversalFilter)
             refreshUnifiedHandles(ctx, colors, handles, currentAddon.addonFilter, currentSettings.sort, modeOptions)
 
             customToggleSwitch?.let { toggle ->
@@ -697,7 +705,25 @@ internal object FiltersSettingsScreen {
         )
         addSection(ctx, colors, body, "Filter behavior", behaviorCard)
 
+        universalActiveCard = vertical(ctx, dp(ctx, 13)).apply {
+            background = cardDrawable(ctx, colors.surfaceTinted, withAlpha(colors.accent, 70), 14)
+            addView(text(ctx, "Universal filter is active", 13.5f, colors.primary, true))
+            addView(text(
+                ctx,
+                "${a.name} is using the global Quality & Languages rules. Turn off \"Use universal filter\" above to configure addon-specific filters.",
+                12f,
+                colors.secondary,
+            ).apply { setPadding(0, dp(ctx, 4), 0, 0) })
+        }
         body.addView(
+            universalActiveCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(ctx, 8) },
+        )
+
+        customSectionContainer.addView(
             buildTabSwitcher(ctx, colors, activeTab) { selected -> showTab(selected) },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -789,10 +815,12 @@ internal object FiltersSettingsScreen {
             onAfterDialogEdit = again,
         )
 
-        body.addView(tabResolutions)
-        body.addView(tabPlayback)
-        body.addView(tabLanguages)
+        customSectionContainer.addView(tabResolutions)
+        customSectionContainer.addView(tabPlayback)
+        customSectionContainer.addView(tabLanguages)
+        body.addView(customSectionContainer)
         showTab(activeTab)
+        applyUniversalVisibility(a.useUniversalFilter)
     }
 
     private fun catalogFiltersBody(
@@ -818,12 +846,20 @@ internal object FiltersSettingsScreen {
         val tabResolutions = vertical(ctx)
         val tabPlayback = vertical(ctx)
         val tabLanguages = vertical(ctx)
+        val customSectionContainer = vertical(ctx)
+        lateinit var universalActiveCard: View
 
         fun showTab(index: Int) {
             activeTab = index
             tabResolutions.visibility = if (index == TAB_RESOLUTIONS) View.VISIBLE else View.GONE
             tabPlayback.visibility = if (index == TAB_PLAYBACK) View.VISIBLE else View.GONE
             tabLanguages.visibility = if (index == TAB_LANGUAGES) View.VISIBLE else View.GONE
+        }
+
+        fun applyUniversalVisibility(useUniversal: Boolean) {
+            universalActiveCard.visibility = if (useUniversal) View.VISIBLE else View.GONE
+            customToggleRow.visibility = if (useUniversal) View.GONE else View.VISIBLE
+            customSectionContainer.visibility = if (useUniversal) View.GONE else View.VISIBLE
         }
 
         fun ensureCatalogConfig(target: Settings): CatalogFilterConfig =
@@ -846,6 +882,7 @@ internal object FiltersSettingsScreen {
         fun refreshCatalogIndicators() {
             val updated = Config.snapshot().catalogFilters[catalogKey] ?: CatalogFilterConfig()
             updateShellHeaderBadge(SettingsDialogHost.currentScreenRoot(), catalogFilterStatusLabel(updated))
+            applyUniversalVisibility(updated.useUniversalFilter)
             refreshUnifiedHandles(ctx, colors, handles, updated.filter, updated.sort, modeOptions)
 
             customToggleSwitch?.let { toggle ->
@@ -927,7 +964,25 @@ internal object FiltersSettingsScreen {
         )
         addSection(ctx, colors, body, "Filter behavior", behaviorCard)
 
+        universalActiveCard = vertical(ctx, dp(ctx, 13)).apply {
+            background = cardDrawable(ctx, colors.surfaceTinted, withAlpha(colors.accent, 70), 14)
+            addView(text(ctx, "Universal filter is active", 13.5f, colors.primary, true))
+            addView(text(
+                ctx,
+                "$catalogTitle is using the global Quality & Languages rules. Turn off \"Use universal filter\" above to configure catalog-specific filters.",
+                12f,
+                colors.secondary,
+            ).apply { setPadding(0, dp(ctx, 4), 0, 0) })
+        }
         body.addView(
+            universalActiveCard,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(ctx, 8) },
+        )
+
+        customSectionContainer.addView(
             buildTabSwitcher(ctx, colors, activeTab) { selected -> showTab(selected) },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -965,10 +1020,12 @@ internal object FiltersSettingsScreen {
             onAfterDialogEdit = again,
         )
 
-        body.addView(tabResolutions)
-        body.addView(tabPlayback)
-        body.addView(tabLanguages)
+        customSectionContainer.addView(tabResolutions)
+        customSectionContainer.addView(tabPlayback)
+        customSectionContainer.addView(tabLanguages)
+        body.addView(customSectionContainer)
         showTab(activeTab)
+        applyUniversalVisibility(currentCfg.useUniversalFilter)
     }
 
     private fun buildTabbedControls(
@@ -1435,17 +1492,6 @@ internal object FiltersSettingsScreen {
         addSection(ctx, colors, playbackTab, "Grouping & sorting", orderCard)
 
         val prefCard = settingsCard(ctx, colors)
-        val showTorrentsRow = switchRow(
-            ctx, colors, "Show torrents", "Peer-to-peer magnet links: use a VPN or debrid service with them", !f.hideMagnets,
-        ) { show ->
-            val hide = !show
-            if (readFilter().hideMagnets != hide) {
-                updateFilter { hideMagnets = hide }
-                onControlChanged()
-            }
-        }
-        val showTorrentsSwitch = findSwitchView(showTorrentsRow)
-        addCardRow(ctx, colors, prefCard, showTorrentsRow)
         addCardRow(
             ctx, colors, prefCard,
             switchRow(
@@ -1746,7 +1792,6 @@ internal object FiltersSettingsScreen {
             maxPerAddonBlock = maxPerAddonBlock,
             maxPerAddonChips = maxPerAddonChips,
             hideMagnetsSwitch = hideMagnetsSwitch,
-            showTorrentsSwitch = showTorrentsSwitch,
             langHeaderBadge = langHeaderBadge,
             langFilterChips = langFilterChips,
             langOrderChips = langOrderChips,
@@ -1820,10 +1865,6 @@ internal object FiltersSettingsScreen {
 
         handles.hideMagnetsSwitch?.let { toggle ->
             if (toggle.isChecked != f.hideMagnets) toggle.isChecked = f.hideMagnets
-        }
-        handles.showTorrentsSwitch?.let { toggle ->
-            val wantShow = !f.hideMagnets
-            if (toggle.isChecked != wantShow) toggle.isChecked = wantShow
         }
         handles.strictLanguageSwitch?.let { toggle ->
             if (toggle.isChecked != f.strictLanguage) toggle.isChecked = f.strictLanguage

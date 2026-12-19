@@ -53,10 +53,11 @@ internal class IncrementalScrollView(
 }
 
 /** Share of the screen height a settings page may use before its content scrolls. */
-internal const val PAGE_MAX_HEIGHT_FRACTION = 0.62f
+internal const val PAGE_MAX_HEIGHT_FRACTION = 0.74f
 
 private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+private var activeSavedToast: Toast? = null
 
 /** Persists a user edit and confirms it briefly without replacing the home-refresh notice. */
 internal fun saveSettings(ctx: Context, update: Settings.() -> Unit) {
@@ -65,10 +66,14 @@ internal fun saveSettings(ctx: Context, update: Settings.() -> Unit) {
 }
 
 internal fun toastSaved(ctx: Context) {
+    val showToast = {
+        activeSavedToast?.cancel()
+        activeSavedToast = Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).also { it.show() }
+    }
     if (Looper.myLooper() == Looper.getMainLooper()) {
-        Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+        showToast()
     } else {
-        settingsMainHandler.post { Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show() }
+        settingsMainHandler.post { showToast() }
     }
 }
 
@@ -142,7 +147,7 @@ internal fun settingsPage(
     val minHeightPx = minOf(dp(ctx, 120), (screenHeight * 0.28f).toInt().coerceAtLeast(dp(ctx, 72)))
     val maxHeight = minOf(
         (screenHeight * PAGE_MAX_HEIGHT_FRACTION).toInt(),
-        (screenHeight - dp(ctx, 270)).coerceAtLeast(minHeightPx),
+        (screenHeight - dp(ctx, 225)).coerceAtLeast(minHeightPx),
     )
     val scroll = MaxHeightScrollView(ctx, maxHeight).apply {
         isFillViewport = false

@@ -268,7 +268,7 @@ internal object AddonsSettingsScreen {
         val scrollHeight = if (addons.isEmpty()) {
             ViewGroup.LayoutParams.WRAP_CONTENT
         } else {
-            cappedMenuHeight(ctx, 440, maxOf(160, addons.size * 76), chromeReserveDp = 340)
+            cappedMenuHeight(ctx, 540, maxOf(160, addons.size * 76), chromeReserveDp = 310)
         }
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -861,7 +861,11 @@ internal object AddonsSettingsScreen {
             ),
             SettingItem(
                 "Use universal filter",
-                "Apply the global Quality & Languages rules to this addon (on by default)",
+                if (a.useUniversalFilter) {
+                    "ON — using global Quality & Languages rules. Turn off to show addon-specific filters."
+                } else {
+                    "OFF — configure addon-specific Quality & Languages rules below."
+                },
                 SettingItemType.Switch,
                 onToggle = { enabled ->
                     saveSettings(ctx) { addons.firstOrNull { it.id == a.id }?.useUniversalFilter = enabled }
@@ -874,7 +878,7 @@ internal object AddonsSettingsScreen {
             ),
             SettingItem(
                 "Addon filters",
-                "Customize Quality & Languages rules and universal filter toggle for this addon",
+                "Customize Quality & Languages rules specifically for ${a.name}",
                 SettingItemType.Value,
                 valueLabel = FiltersSettingsScreen.addonFilterStatusLabel(a),
                 onClick = { FiltersSettingsScreen.showAddon(ctx, a, back = { again() }) },
@@ -1066,7 +1070,10 @@ internal object AddonsSettingsScreen {
                 },
                 searchKeywords = listOf("remove", "delete", "source", "addon"),
             ),
-        ).filterNot { (it.title == "Home catalogs to show" || it.title == "Catalog filters") && !a.useCatalogs }
+        ).filterNot {
+            ((it.title == "Home catalogs to show" || it.title == "Catalog filters") && !a.useCatalogs) ||
+                (it.title == "Addon filters" && a.useUniversalFilter)
+        }
         settingMenu(
             ctx,
             a.name,
@@ -1200,18 +1207,25 @@ internal object AddonsSettingsScreen {
             addonMenu(ctx, currentAddon, onAddonBack)
             return
         }
-        val items = rows.map { row ->
+        val visibleRows = rows.filter { it.visibleOnHome }
+        val hiddenRows = rows.filterNot { it.visibleOnHome }
+        fun toCatalogItem(row: HomeRowEntry, section: String, isHidden: Boolean): SettingItem {
             val title = snapshot.customCatalogNames[row.key]?.takeIf { it.isNotBlank() } ?: row.name
             val label = FiltersSettingsScreen.catalogFilterStatusLabel(snapshot.catalogFilters[row.key])
             val typeSuffix = row.type?.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-            SettingItem(
+            val statusPrefix = if (isHidden) "Hidden (${row.status})" else row.status
+            return SettingItem(
                 title = title,
-                summary = "${row.status}$typeSuffix · Tap to choose universal or catalog-only filter",
+                summary = "$statusPrefix$typeSuffix · Tap to configure filter",
                 type = SettingItemType.Value,
                 valueLabel = label,
-                badgeTone = if (label == "Universal") StatusTone.Neutral else StatusTone.Accent,
+                badgeTone = when {
+                    isHidden -> StatusTone.Neutral
+                    label == "Universal" -> StatusTone.Neutral
+                    else -> StatusTone.Accent
+                },
                 icon = "filter",
-                section = "Catalog filters",
+                section = section,
                 onClick = {
                     FiltersSettingsScreen.showCatalog(
                         ctx = ctx,
@@ -1223,6 +1237,10 @@ internal object AddonsSettingsScreen {
                 searchKeywords = listOf("filter", "quality", "languages", "sorting", "universal", "catalog filter", title),
             )
         }
+        val items = buildList {
+            visibleRows.forEach { add(toCatalogItem(it, "Visible catalogs", isHidden = false)) }
+            hiddenRows.forEach { add(toCatalogItem(it, "Hidden catalogs", isHidden = true)) }
+        }
         val customCount = rows.count {
             FiltersSettingsScreen.catalogFilterStatusLabel(snapshot.catalogFilters[it.key]) != "Universal"
         }
@@ -1231,7 +1249,7 @@ internal object AddonsSettingsScreen {
             "${currentAddon.name} catalog filters",
             items,
             { addonMenu(ctx, currentAddon, onAddonBack) },
-            "Choose whether each catalog uses the universal Quality & Languages filter or its own catalog-specific rules.",
+            "Visible catalogs are listed first. Tap any catalog to use the universal filter or its own catalog-specific rules.",
             screenKey = "addon:${currentAddon.id}:catalog-filters",
             eyebrow = "ADDENSION  /  ADDON",
             headerBadge = if (customCount == 0) "All universal" else "$customCount custom",

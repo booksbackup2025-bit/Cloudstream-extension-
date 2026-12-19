@@ -274,8 +274,9 @@ internal fun shell(
     headerBadge: String? = null,
 ): LinearLayout {
     val colors = palette(ctx)
-    val root = vertical(ctx, dp(ctx, 16)).apply {
-        background = cardDrawable(ctx, colors.background, colors.cardStroke, 20)
+    val isPhone = ctx.resources.displayMetrics.widthPixels < dp(ctx, 640)
+    val root = vertical(ctx, dp(ctx, if (isPhone) 13 else 16)).apply {
+        background = cardDrawable(ctx, colors.background, colors.cardStroke, if (isPhone) 16 else 20)
         elevation = dp(ctx, 8).toFloat()
     }
     val header = vertical(ctx).apply {
@@ -691,10 +692,16 @@ internal object SettingsDialogHost {
         hostDialog.window?.let { window ->
             window.setBackgroundDrawableResource(android.R.color.transparent)
             val density = ctx.resources.displayMetrics.density
-            val width = minOf(
-                (560 * density + 0.5f).toInt(),
-                ctx.resources.displayMetrics.widthPixels - (24 * density + 0.5f).toInt(),
-            )
+            val screenW = ctx.resources.displayMetrics.widthPixels
+            val isPhone = screenW < (640 * density + 0.5f).toInt()
+            val width = if (isPhone) {
+                screenW - (8 * density + 0.5f).toInt()
+            } else {
+                minOf(
+                    (560 * density + 0.5f).toInt(),
+                    screenW - (24 * density + 0.5f).toInt(),
+                )
+            }
             window.setLayout(width.coerceAtLeast(1), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
     }
@@ -1333,7 +1340,7 @@ internal fun settingMenu(
         (if (categories.isNotEmpty()) 52 else 0)
     root.addView(scroll, LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        cappedMenuHeight(ctx, 480, chromeReserveDp = menuChromeReserveDp),
+        cappedMenuHeight(ctx, 560, chromeReserveDp = menuChromeReserveDp),
     ))
     addFooter(
         ctx = ctx,
