@@ -338,7 +338,7 @@ internal object ProfileSettingsScreen {
                 }
                 "Balanced" -> {
                     starter.filter = FilterSettings(
-                        allowedResolutions = mutableListOf(1080, 720, 576, 480, 360, 240),
+                        allowedResolutions = mutableListOf(1080, 720, 576, 480, 360, 240, 0),
                         hideCam = true,
                     )
                     starter.sort = SortSettings(preset = SortPreset.BEST_QUALITY.name)
@@ -348,7 +348,7 @@ internal object ProfileSettingsScreen {
                 }
                 "Mobile data" -> {
                     starter.filter = FilterSettings(
-                        allowedResolutions = mutableListOf(720, 576, 480, 360, 240),
+                        allowedResolutions = mutableListOf(720, 576, 480, 360, 240, 0),
                         hideCam = true,
                         maxSizeGb = 4,
                     )

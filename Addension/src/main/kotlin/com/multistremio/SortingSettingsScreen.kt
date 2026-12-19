@@ -265,9 +265,13 @@ internal object SortingSettingsScreen {
             installDragReordering(ctx, handle, row, list, scroll, colors) { refreshNumbers() }
         }
         refreshNumbers()
+        scroll.addView(list, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ))
         root.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            cappedMenuHeight(ctx, 460, maxOf(170, ordered.size * 68)),
+            cappedMenuHeight(ctx, 540, maxOf(170, ordered.size * 68)),
         ))
         addFooter(ctx, root, "Save order", {
             val ids = (0 until list.childCount).mapNotNull { list.getChildAt(it).tag as? String }

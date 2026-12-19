@@ -505,7 +505,12 @@ internal object FiltersSettingsScreen {
                             onCancel = again,
                         ) { choice ->
                             val enableAll = choice == 0
-                            saveSettings(ctx) { addons.forEach { it.useUniversalFilter = enableAll } }
+                            saveSettings(ctx) {
+                                addons.forEach {
+                                    it.useUniversalFilter = enableAll
+                                    if (enableAll) it.useAddonFilter = false
+                                }
+                            }
                             again()
                         }
                     },
@@ -533,9 +538,14 @@ internal object FiltersSettingsScreen {
                         actionDescription = "Open ${addon.name} filters",
                         onAction = { addonFiltersPage(ctx, addon, { qualityPage(ctx, activeTab) }) },
                     ) { enabled, updateDisplay ->
-                        saveSettings(ctx) { addons.firstOrNull { it.id == addon.id }?.useUniversalFilter = enabled }
+                        saveSettings(ctx) {
+                            addons.firstOrNull { it.id == addon.id }?.let { target ->
+                                target.useUniversalFilter = enabled
+                                if (enabled) target.useAddonFilter = false
+                            }
+                        }
                         val updated = Config.snapshot().addons.firstOrNull { it.id == addon.id }
-                            ?: addon.copy(useUniversalFilter = enabled)
+                            ?: addon.copy(useUniversalFilter = enabled, useAddonFilter = if (enabled) false else addon.useAddonFilter)
                         updateDisplay(summaryFor(updated.useUniversalFilter), addonFilterStatusLabel(updated))
                         refreshIndicators()
                     },
@@ -643,7 +653,10 @@ internal object FiltersSettingsScreen {
                 "Also require streams to pass the global Quality & Languages rules (on by default)",
                 a.useUniversalFilter,
             ) { enabled ->
-                saveAddon { useUniversalFilter = enabled }
+                saveAddon {
+                    useUniversalFilter = enabled
+                    if (enabled) useAddonFilter = false
+                }
                 refreshAddonIndicators()
             },
         )
@@ -905,7 +918,10 @@ internal object FiltersSettingsScreen {
                 "Apply global Quality & Languages rules to titles opened from this catalog",
                 currentCfg.useUniversalFilter,
             ) { enabled ->
-                saveCatalog { useUniversalFilter = enabled }
+                saveCatalog {
+                    useUniversalFilter = enabled
+                    if (enabled) useCatalogFilter = false
+                }
                 refreshCatalogIndicators()
             },
         )
@@ -2132,7 +2148,7 @@ internal object FiltersSettingsScreen {
                 }
                 2 -> {
                     filter = FilterSettings(
-                        allowedResolutions = mutableListOf(720, 576, 480, 360, 240),
+                        allowedResolutions = mutableListOf(720, 576, 480, 360, 240, 0),
                         hideCam = true,
                     )
                     sort = SortSettings(preset = SortPreset.SMALLEST.name)

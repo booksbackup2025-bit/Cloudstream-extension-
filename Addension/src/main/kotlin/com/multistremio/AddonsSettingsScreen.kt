@@ -868,7 +868,12 @@ internal object AddonsSettingsScreen {
                 },
                 SettingItemType.Switch,
                 onToggle = { enabled ->
-                    saveSettings(ctx) { addons.firstOrNull { it.id == a.id }?.useUniversalFilter = enabled }
+                    saveSettings(ctx) {
+                        addons.firstOrNull { it.id == a.id }?.let { target ->
+                            target.useUniversalFilter = enabled
+                            if (enabled) target.useAddonFilter = false
+                        }
+                    }
                     again()
                 },
                 checked = a.useUniversalFilter,

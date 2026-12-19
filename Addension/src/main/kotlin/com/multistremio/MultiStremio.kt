@@ -170,7 +170,8 @@ class MultiStremio : MainAPI() {
             Config.removeCatalogOffset(key)
         }
 
-        val items = if (repeatedPage) emptyList() else metas.mapNotNull { it.toSearchResponse(addon.id, type, catalogKey = key) }
+        val rowCatalogKey = catalogOrderKey(addon.id, type, catalogId)
+        val items = if (repeatedPage) emptyList() else metas.mapNotNull { it.toSearchResponse(addon.id, type, catalogKey = rowCatalogKey) }
         return newHomePageResponse(request, items, hasNext)
     }
 
