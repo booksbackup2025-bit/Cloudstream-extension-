@@ -3,7 +3,7 @@ package com.multistremio
 import java.net.URLEncoder
 import java.net.URI
 import java.util.Locale
-import com.google.re2j.Pattern
+import java.util.regex.Pattern
 
 // ---------------------------------------------------------------------------------------------
 // Parsing, filtering, deduplicating and sorting of Stremio streams.
@@ -351,8 +351,6 @@ object StreamFilter {
     private const val MAX_KEYWORD_SET_CACHE_ENTRIES = 64
     private const val MAX_REPEAT_BOUND = 256L
     private const val MAX_REPEAT_BUDGET = 1024L
-    private const val MAX_REGEX_PROGRAM_SIZE = 4096
-    private const val MAX_COMBINED_REGEX_PROGRAM_SIZE = MAX_REGEX_PROGRAM_SIZE * 4
     private val COUNTED_REPEAT_BODY = Regex("""\d+(,\d*)?""")
 
     private data class CountedRepeat(val endIndex: Int, val maximum: Long)
@@ -428,8 +426,9 @@ object StreamFilter {
     }
 
     /**
-     * Uses RE2/J rather than the JDK backtracking engine. Unsupported constructs (such as
-     * lookarounds and backreferences) are rejected instead of risking unbounded match time.
+     * Uses java.util.regex.Pattern (bundled with Android) with pre-compile safety checks.
+     * Constructs that risk unbounded match time (lookarounds, backreferences, nested quantifiers,
+     * and quantified alternations) are rejected.
      */
     private fun compiledRegex(pattern: String): Pattern? = synchronized(regexCache) {
         if (regexCache.containsKey(pattern)) {
@@ -450,20 +449,23 @@ object StreamFilter {
 
     private fun compileRegex(delimitedPattern: String): Pattern? {
         val source = delimitedPattern.substring(1, delimitedPattern.length - 1)
-        if (source.isEmpty() || source.length > MAX_REGEX_LENGTH || hasUnsafeCountedRepetition(source)) {
+        if (
+            source.isEmpty() ||
+            source.length > MAX_REGEX_LENGTH ||
+            hasUnsafeCountedRepetition(source) ||
+            hasUnsafeRegexConstruct(source)
+        ) {
             return null
         }
         return try {
-            Pattern.compile(source, Pattern.CASE_INSENSITIVE).takeIf {
-                it.programSize() <= MAX_REGEX_PROGRAM_SIZE
-            }
+            Pattern.compile(source, Pattern.CASE_INSENSITIVE)
         } catch (_: Exception) {
             null
         }
     }
 
     /**
-     * Precompiles all valid keywords once, deduplicates literals, and fuses multiple valid RE2/J
+     * Precompiles all valid keywords once, deduplicates literals, and fuses multiple valid
      * regexes into a single alternation so bulk filtering scans each stream once without cache locks.
      */
     internal fun compiledKeywords(keywords: List<String>): CompiledKeywordSet {
@@ -529,9 +531,7 @@ object StreamFilter {
             else -> {
                 val fused = regexSources.joinToString(separator = ")|(?:", prefix = "(?:", postfix = ")")
                 combinedPattern = try {
-                    Pattern.compile(fused, Pattern.CASE_INSENSITIVE).takeIf {
-                        it.programSize() <= MAX_COMBINED_REGEX_PROGRAM_SIZE
-                    }
+                    Pattern.compile(fused, Pattern.CASE_INSENSITIVE)
                 } catch (_: Exception) {
                     null
                 }
@@ -550,9 +550,9 @@ object StreamFilter {
     }
 
     /**
-     * RE2/J avoids catastrophic backtracking. These additional bounds prevent excessive pattern
-     * compilation work, including deeply nested counted repetitions that can expand dramatically.
-     * Braces inside escaped text or character classes are ignored.
+     * Bounds counted repetitions to prevent excessive match/compile work, including deeply nested
+     * counted repetitions that can expand dramatically. Braces inside escaped text or character
+     * classes are ignored.
      */
     private fun hasUnsafeCountedRepetition(source: String): Boolean {
         val groupContainsCountedRepeat = ArrayList<Boolean>()
@@ -606,6 +606,102 @@ object StreamFilter {
                         if (repeatBudget > MAX_REPEAT_BUDGET) return true
                         if (groupContainsCountedRepeat.isNotEmpty()) {
                             groupContainsCountedRepeat[groupContainsCountedRepeat.lastIndex] = true
+                        }
+                        index = repeat.endIndex + 1
+                        continue
+                    }
+                }
+            }
+            index++
+        }
+        return false
+    }
+
+    /**
+     * Rejects constructs that are unsupported by linear-time regex engines or can cause
+     * catastrophic backtracking in java.util.regex.Pattern: lookarounds, backreferences,
+     * nested quantifiers such as (a+)+, and quantified alternations such as (a|aa)+.
+     */
+    private fun hasUnsafeRegexConstruct(source: String): Boolean {
+        val groupHasQuantifier = ArrayList<Boolean>()
+        val groupHasAlternation = ArrayList<Boolean>()
+        var inCharacterClass = false
+        var escaped = false
+        var index = 0
+
+        while (index < source.length) {
+            val char = source[index]
+            if (escaped) {
+                if (!inCharacterClass && char in '1'..'9') return true
+                escaped = false
+                index++
+                continue
+            }
+            if (char == '\\') {
+                escaped = true
+                index++
+                continue
+            }
+            if (inCharacterClass) {
+                if (char == ']') inCharacterClass = false
+                index++
+                continue
+            }
+            if (char == '[') {
+                inCharacterClass = true
+                index++
+                continue
+            }
+
+            when (char) {
+                '(' -> {
+                    if (index + 1 < source.length && source[index + 1] == '?') {
+                        val next = source.getOrNull(index + 2)
+                        val after = source.getOrNull(index + 3)
+                        if (next == '=' || next == '!') return true
+                        if (next == '<' && (after == '=' || after == '!')) return true
+                        if (next == ':') {
+                            groupHasQuantifier.add(false)
+                            groupHasAlternation.add(false)
+                            index += 3
+                            continue
+                        }
+                    }
+                    groupHasQuantifier.add(false)
+                    groupHasAlternation.add(false)
+                }
+                '|' -> {
+                    if (groupHasAlternation.isNotEmpty()) {
+                        groupHasAlternation[groupHasAlternation.lastIndex] = true
+                    }
+                }
+                ')' -> {
+                    if (groupHasQuantifier.isNotEmpty()) {
+                        val innerQuantified = groupHasQuantifier.removeAt(groupHasQuantifier.lastIndex)
+                        val innerAlternated = groupHasAlternation.removeAt(groupHasAlternation.lastIndex)
+                        val outerChar = source.getOrNull(index + 1)
+                        val outerCounted = if (outerChar == '{') countedRepeatAt(source, index + 1) else null
+                        val outerRepeatsMoreThanOnce = outerChar == '+' || outerChar == '*' ||
+                            (outerCounted != null && outerCounted.maximum > 1L)
+                        val outerHasQuantifier = outerRepeatsMoreThanOnce || outerChar == '?'
+                        if ((innerQuantified && outerHasQuantifier) || (innerAlternated && outerRepeatsMoreThanOnce)) {
+                            return true
+                        }
+                        if ((innerQuantified || outerHasQuantifier) && groupHasQuantifier.isNotEmpty()) {
+                            groupHasQuantifier[groupHasQuantifier.lastIndex] = true
+                        }
+                    }
+                }
+                '+', '*', '?' -> {
+                    if (groupHasQuantifier.isNotEmpty()) {
+                        groupHasQuantifier[groupHasQuantifier.lastIndex] = true
+                    }
+                }
+                '{' -> {
+                    val repeat = countedRepeatAt(source, index)
+                    if (repeat != null) {
+                        if (groupHasQuantifier.isNotEmpty()) {
+                            groupHasQuantifier[groupHasQuantifier.lastIndex] = true
                         }
                         index = repeat.endIndex + 1
                         continue

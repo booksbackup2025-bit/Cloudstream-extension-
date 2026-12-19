@@ -9,7 +9,6 @@ import com.lagradost.cloudstream3.LoadResponse.Companion.addTrailer
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ExtractorLinkType
 import com.lagradost.cloudstream3.utils.Qualities
-import com.lagradost.cloudstream3.utils.SubtitleHelper
 import com.lagradost.cloudstream3.utils.loadExtractor
 import com.lagradost.cloudstream3.utils.newExtractorLink
 import java.util.Locale
@@ -323,7 +322,8 @@ class MultiStremio : MainAPI() {
         val subtitleLimiter = Semaphore(settings.maxParallelAddonRequests.coerceIn(1, 8))
         StreamDiagnostics.setExpectedStreamAddons(diagnosticRunId, streamAddons.size)
 
-        return coroutineScope {
+        return try {
+            coroutineScope {
             // Each addon publishes its parsed result as soon as it completes. Unlike the old
             // await-all fan-out, a slow addon can no longer block the first playable batch.
             val streamResults = Channel<List<ParsedStream>>(Channel.UNLIMITED)
@@ -719,6 +719,18 @@ class MultiStremio : MainAPI() {
                 filterCandidates = allPlayable,
             )
             finalEmitted
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            val frame = t.stackTrace.firstOrNull { it.className.startsWith("com.multistremio.") }
+            val location = frame?.let { "${it.fileName ?: it.className.substringAfterLast('.')}:${it.lineNumber}" }
+            StreamDiagnostics.record(
+                diagnosticRunId, "Addension", "Runtime", 0L, "UNHANDLED_ERROR", 0,
+                errorType = listOfNotNull(t.javaClass.simpleName, location).joinToString("@").take(80),
+            )
+            StreamDiagnostics.finish(diagnosticRunId, 0, 0, 0, 0, 0)
+            false
         }
     }
 
@@ -875,10 +887,9 @@ class MultiStremio : MainAPI() {
     private fun resolveSubtitleLanguageName(code: String): String? {
         val trimmed = code.trim()
         if (trimmed.isEmpty()) return null
-        return SubtitleHelper.fromTagToLanguageName(trimmed)
-            ?: Locale.forLanguageTag(trimmed.replace('_', '-'))
-                .getDisplayLanguage(Locale.ENGLISH)
-                .takeIf { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
+        return Locale.forLanguageTag(trimmed.replace('_', '-'))
+            .getDisplayLanguage(Locale.ENGLISH)
+            .takeIf { it.isNotBlank() && !it.equals(trimmed, ignoreCase = true) }
     }
 
     private fun subtitleName(code: String): String =

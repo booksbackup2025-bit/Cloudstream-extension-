@@ -38,8 +38,8 @@ dependencies {
     compileOnly("androidx.activity:activity:1.9.3")
     // Icon paths use AndroidX's SVG path parser supplied by the CloudStream host app.
     compileOnly("androidx.core:core:1.15.0")
-    // Linear-time matching prevents user-defined stream filters from stalling playback.
-    implementation("com.google.re2j:re2j:1.8")
+    // Stream regex filtering uses java.util.regex.Pattern with static safety checks so no
+    // unbundled third-party dependency is required inside the .cs3 dex.
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.core:core:1.15.0")
     // Renders Android views on the JVM to produce screenshots of settings pages for review.
