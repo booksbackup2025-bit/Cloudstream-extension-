@@ -3,6 +3,7 @@ package com.multistremio
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Switch
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -15,6 +16,11 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.Config(sdk = [34], manifest = org.robolectric.annotation.Config.NONE)
 class PerAddonFilterTest {
+    @After
+    fun clearDiagnostics() {
+        StreamDiagnostics.clearForTests()
+    }
+
     @Test
     fun addonUniversalFilterDefaultsToEnabledEvenForLegacyJson() {
         val defaultAddon = AddonConfig(id = "a", url = "https://a.example", name = "A")

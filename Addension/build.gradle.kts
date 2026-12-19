@@ -46,8 +46,8 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     testLogging {
-        events("passed", "failed", "skipped", "standardOut")
-        showStandardStreams = true
+        events("failed", "skipped")
+        showStandardStreams = false
         showExceptions = true
         showCauses = true
         showStackTraces = true

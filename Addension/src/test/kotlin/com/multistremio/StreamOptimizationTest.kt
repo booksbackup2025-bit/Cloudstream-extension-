@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -14,6 +15,11 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class StreamOptimizationTest {
+    @After
+    fun clearDiagnostics() {
+        StreamDiagnostics.clearForTests()
+    }
+
     @Test
     fun ttlLruCacheExpiresEntriesAndEvictsLeastRecentlyUsed() {
         var now = 1_000L

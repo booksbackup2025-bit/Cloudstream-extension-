@@ -1,5 +1,6 @@
 package com.multistremio
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -9,6 +10,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreLogicTest {
+    @After
+    fun clearDiagnostics() {
+        StreamDiagnostics.clearForTests()
+    }
+
     @Test
     fun choiceChipGridReducesColumnsAtLargeFontScale() {
         assertEquals(3, responsiveChoiceChipColumns(3, 1.3f))

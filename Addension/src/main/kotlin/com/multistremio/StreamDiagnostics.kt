@@ -306,6 +306,15 @@ object StreamDiagnostics {
 
     fun latest(): StreamDiagnosticSnapshot? = latestSnapshot
 
+    internal fun clearForTests() {
+        active.clear()
+        synchronized(this) {
+            latestSnapshot = null
+            latestCompletedRunId = 0L
+            latestFilterCandidates = null
+        }
+    }
+
     /** A sanitized representative stream for UI previews; URLs and headers are stripped. */
     fun latestPreview(): ParsedStream? = latestFilterCandidates?.firstOrNull()
 

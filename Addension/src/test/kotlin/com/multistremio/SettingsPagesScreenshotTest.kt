@@ -32,6 +32,7 @@ class SettingsPagesScreenshotTest {
         val ctx = RuntimeEnvironment.getApplication()
         val previous = Config.snapshot()
         SettingsDialogHost.dismiss()
+        StreamDiagnostics.clearForTests()
         try {
             Config.replace(
                 Settings(
@@ -70,6 +71,7 @@ class SettingsPagesScreenshotTest {
             return bitmap
         } finally {
             SettingsDialogHost.dismiss()
+            StreamDiagnostics.clearForTests()
             Config.replace(previous)
         }
     }
