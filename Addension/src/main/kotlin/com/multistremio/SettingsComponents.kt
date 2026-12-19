@@ -57,7 +57,7 @@ internal const val PAGE_MAX_HEIGHT_FRACTION = 0.74f
 
 private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
-private var activeSavedToast: Toast? = null
+private var activeSavedToast: java.lang.ref.WeakReference<Toast>? = null
 
 /** Persists a user edit and confirms it briefly without replacing the home-refresh notice. */
 internal fun saveSettings(ctx: Context, update: Settings.() -> Unit) {
@@ -67,8 +67,10 @@ internal fun saveSettings(ctx: Context, update: Settings.() -> Unit) {
 
 internal fun toastSaved(ctx: Context) {
     val showToast = {
-        activeSavedToast?.cancel()
-        activeSavedToast = Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).also { it.show() }
+        activeSavedToast?.get()?.cancel()
+        val toast = Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT)
+        activeSavedToast = java.lang.ref.WeakReference(toast)
+        toast.show()
     }
     if (Looper.myLooper() == Looper.getMainLooper()) {
         showToast()

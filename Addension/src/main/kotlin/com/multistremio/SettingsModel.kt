@@ -43,7 +43,7 @@ data class AddonConfig(
     var timeoutSec: Int? = null,
     /** Zero means no per-addon cap. */
     var maxLinks: Int = 0,
-    /** When true (default), the global Filters tab rules also apply to this addon's streams. */
+    /** When true (default), the global Quality & Languages rules also apply to this addon's streams. */
     var useUniversalFilter: Boolean = true,
     /** When true, [addonFilter] applies specifically to streams from this addon. */
     var useAddonFilter: Boolean = false,
