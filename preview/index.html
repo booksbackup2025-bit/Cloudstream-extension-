@@ -1,0 +1,3519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes" />
+<title>Addension — CloudStream UI Preview</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --ui-font: "Roboto", "Noto Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --preview-bar-bg: #111318;
+    --preview-bar-border: rgba(255,255,255,0.10);
+    --preview-bar-text: #e6e8ee;
+    --preview-bar-muted: #98a0b3;
+    --preview-bar-chip: #1b1e27;
+    --preview-bar-accent: #c3de85;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    font-family: var(--ui-font);
+    background: #0d0f14;
+    color: var(--preview-bar-text);
+    overflow-x: hidden;
+  }
+
+  /* =====================================================================
+     OUTER PREVIEW-ONLY CHROME (normal vertical flow, no fixed overlays)
+     ===================================================================== */
+  .preview-bar {
+    width: 100%;
+    background: var(--preview-bar-bg);
+    border-bottom: 1px solid var(--preview-bar-border);
+    padding: 10px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .preview-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 700;
+    font-size: 12.5px;
+    letter-spacing: 0.02em;
+    color: #fff;
+    padding-right: 4px;
+    white-space: nowrap;
+  }
+  .preview-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--preview-bar-accent);
+    box-shadow: 0 0 0 3px rgba(195,222,133,0.18);
+  }
+  .preview-tag {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: rgba(195,222,133,0.14);
+    color: var(--preview-bar-accent);
+  }
+
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+  }
+  .ctrl-label {
+    color: var(--preview-bar-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-right: 2px;
+    white-space: nowrap;
+  }
+  .ctrl-select {
+    appearance: none;
+    background: var(--preview-bar-chip) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2398a0b3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 7px center;
+    color: var(--preview-bar-text);
+    border: 1px solid var(--preview-bar-border);
+    border-radius: 7px;
+    padding: 5px 24px 5px 8px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 28px;
+  }
+  .ctrl-select:focus-visible, .ctrl-btn:focus-visible {
+    outline: 2px solid var(--preview-bar-accent);
+    outline-offset: 1px;
+  }
+
+  .ctrl-seg {
+    display: inline-flex;
+    background: var(--preview-bar-chip);
+    border: 1px solid var(--preview-bar-border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .ctrl-btn {
+    background: transparent;
+    border: none;
+    color: var(--preview-bar-muted);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+    min-height: 24px;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .ctrl-btn:hover { color: #fff; }
+  .ctrl-btn.active {
+    background: rgba(195,222,133,0.18);
+    color: var(--preview-bar-accent);
+  }
+
+  .preview-caption {
+    width: 100%;
+    padding: 8px 14px 4px;
+    font-size: 11.5px;
+    color: #9aa2b4;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 14px;
+    text-align: center;
+  }
+  .preview-caption strong { color: #dce2ee; font-weight: 600; }
+
+  /* =====================================================================
+     STAGE & BACKDROP MODES (to inspect rounding, elevation, transparency)
+     ===================================================================== */
+  .stage {
+    width: 100%;
+    min-height: calc(100vh - 108px);
+    padding: 18px 12px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    position: relative;
+    transition: background 220ms ease;
+  }
+
+  /* Simulated CloudStream Extensions screen behind the modal dialog */
+  .stage[data-bg="cloudstream"] {
+    background:
+      linear-gradient(180deg, rgba(16,18,28,0.68) 0%, rgba(16,18,28,0.78) 100%),
+      radial-gradient(circle at 18% 20%, rgba(56,74,142,0.45), transparent 52%),
+      radial-gradient(circle at 82% 80%, rgba(65,94,68,0.28), transparent 48%),
+      #191d2e;
+  }
+  .stage[data-bg="wallpaper"] {
+    background:
+      radial-gradient(circle at 18% 15%, #5b3d8a 0%, transparent 45%),
+      radial-gradient(circle at 85% 22%, #1d7a85 0%, transparent 48%),
+      radial-gradient(circle at 48% 92%, #c96f4a 0%, transparent 50%),
+      linear-gradient(135deg, #1b2238 0%, #2b1e3d 52%, #102a30 100%);
+  }
+  .stage[data-bg="dark"] {
+    background: #0a0b0e;
+  }
+  .stage[data-bg="checker"] {
+    background-color: #1e222b;
+    background-image:
+      linear-gradient(45deg, #2b313e 25%, transparent 25%),
+      linear-gradient(-45deg, #2b313e 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #2b313e 75%),
+      linear-gradient(-45deg, transparent 75%, #2b313e 75%);
+    background-size: 24px 24px;
+    background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+  }
+
+  /* Subtle background CloudStream app silhouette inside CloudStream mode */
+  .cs-host-frame {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .cs-host-mock {
+    display: none;
+    width: 100%;
+    max-width: 100%;
+    pointer-events: none;
+    user-select: none;
+  }
+  .stage[data-bg="cloudstream"] .cs-host-mock {
+    display: block;
+  }
+
+  /* =====================================================================
+     PROPORTIONAL SCALING WRAPPER
+     Keeps the exact dialog width (560dp desktop / 412dp phone) un-wrapped
+     ===================================================================== */
+  .scale-viewport {
+    position: relative;
+    margin: 0 auto;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+  }
+  .scale-content {
+    transform-origin: top center;
+    will-change: transform;
+  }
+
+  /* Simulated Android Window / Dialog Host (UiKit.kt SettingsDialogHost) */
+  .dialog-host {
+    width: 560px; /* exact SettingsDialogHost.applyDialogWindowLayout minOf(560dp, screenW-24dp) */
+    padding: 0;
+    border-radius: 20px;
+    position: relative;
+    transition: opacity 180ms ease, filter 180ms ease, box-shadow 180ms ease, width 180ms ease;
+  }
+  .dialog-host.phone-width {
+    width: 404px; /* 412dp screen - 8dp margin */
+  }
+  .dialog-host.unfocused {
+    opacity: 0.86;
+    filter: saturate(0.72) brightness(0.92);
+  }
+  .dialog-host.unfocused .shell-root {
+    box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+  }
+
+  /* Subtle CloudStream host top appbar + bottom nav bar framing when bg="cloudstream" */
+  .host-chrome {
+    width: 584px;
+    border-radius: 28px;
+    overflow: hidden;
+    background: #171b2b;
+    border: 1px solid rgba(255,255,255,0.09);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.52);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .host-chrome.phone-width {
+    width: 412px;
+    border-radius: 34px;
+    border: 6px solid #090a0f;
+  }
+  .host-chrome.no-chrome {
+    width: auto;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .host-chrome.no-chrome .host-statusbar,
+  .host-chrome.no-chrome .host-appbar,
+  .host-chrome.no-chrome .host-navbar {
+    display: none;
+  }
+  .host-chrome.no-chrome .host-scrim {
+    padding: 6px;
+    background: transparent;
+  }
+
+  .host-statusbar {
+    height: 28px;
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: rgba(255,255,255,0.72);
+    background: rgba(11,13,20,0.75);
+  }
+  .host-appbar {
+    height: 48px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: rgba(255,255,255,0.62);
+    background: rgba(19,22,34,0.85);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .host-appbar-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 14px;
+    opacity: 0.55;
+  }
+  .host-scrim {
+    background: rgba(7, 8, 12, 0.56); /* Android AlertDialog/Dialog window dimAmount */
+    padding: 16px 12px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 420px;
+    transition: background 180ms ease;
+  }
+  .host-chrome.phone-width .host-scrim {
+    padding: 10px 4px;
+  }
+  .host-navbar {
+    height: 52px;
+    background: rgba(12,14,21,0.92);
+    border-top: 1px solid rgba(255,255,255,0.06);
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    color: rgba(255,255,255,0.45);
+  }
+  .host-nav-item {
+    width: 48px; height: 32px;
+    border-radius: 999px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .host-nav-item.active {
+    background: rgba(195,222,133,0.16);
+    color: var(--cs-accent);
+  }
+
+  /* =====================================================================
+     EXACT ADDENSION KOTLIN DESIGN SYSTEM (from UiKit.kt / SettingsComponents.kt)
+     Every variable is computed in JS using the exact Palette math.
+     ===================================================================== */
+  .shell-root {
+    background: var(--cs-bg);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 20px; /* 16dp on phone, 20dp on >=640dp */
+    padding: 16px;
+    color: var(--cs-primary);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.48), 0 2px 6px rgba(0,0,0,0.28); /* elevation 8dp */
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
+  .dialog-host.phone-width .shell-root {
+    border-radius: 16px;
+    padding: 13px;
+  }
+
+  /* Shell header */
+  .shell-header { display: flex; flex-direction: column; }
+  .shell-top-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .shell-eyebrow {
+    flex: 1;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    color: var(--cs-accent);
+    text-transform: uppercase;
+    white-space: pre;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shell-title-row {
+    display: flex;
+    align-items: center;
+    padding-top: 6px;
+    gap: 0;
+  }
+  .shell-back-wrap { margin-right: 10px; flex-shrink: 0; }
+  .shell-help-wrap { margin-left: 8px; flex-shrink: 0; }
+  .shell-title {
+    flex: 1;
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.22;
+    color: var(--cs-primary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .shell-desc {
+    padding: 6px 0 2px;
+    font-size: 12.5px;
+    line-height: 1.38;
+    color: var(--cs-secondary);
+  }
+  .shell-divider {
+    height: 1px;
+    background: var(--cs-card-stroke);
+    margin: 12px 0 10px;
+    flex-shrink: 0;
+  }
+
+  /* Refresh notice banner (HomeRefreshNotice) */
+  .refresh-banner {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 8px 9px 12px;
+    background: var(--cs-surface-tinted);
+    border: 1px solid var(--cs-accent-a110);
+    border-radius: 14px;
+    margin-bottom: 10px;
+  }
+  .refresh-banner-text {
+    flex: 1;
+    font-size: 12px;
+    color: var(--cs-primary);
+  }
+  .refresh-dismiss {
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-accent);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  /* Status badge (statusBadge) */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+    flex-shrink: 0;
+    border: 1px solid var(--cs-card-stroke);
+    background: var(--cs-surface-elevated);
+    color: var(--cs-secondary);
+  }
+  .badge.accent {
+    background: var(--cs-surface-tinted);
+    color: var(--cs-accent);
+    border-color: var(--cs-accent-a72);
+  }
+  .badge.success {
+    background: var(--cs-success-container);
+    color: var(--cs-success);
+    border-color: var(--cs-success-a72);
+  }
+  .badge.warning {
+    background: var(--cs-warning-container);
+    color: var(--cs-warning);
+    border-color: var(--cs-warning-a72);
+  }
+  .badge.danger {
+    background: var(--cs-danger-container);
+    color: var(--cs-danger);
+    border-color: var(--cs-danger-a72);
+  }
+  .badge.clickable {
+    cursor: pointer;
+    min-height: 36px;
+    font-family: inherit;
+  }
+  .badge.clickable:hover { filter: brightness(1.1); }
+
+  /* Icon button (iconButton) */
+  .icon-btn {
+    width: 42px; height: 42px;
+    border-radius: 12px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+  }
+  .icon-btn:hover { background: var(--cs-surface-tinted); border-color: var(--cs-accent-a72); }
+  .icon-btn:active { transform: scale(0.96); }
+  .icon-btn.accent-fill {
+    background: var(--cs-surface-tinted);
+    color: var(--cs-accent);
+    border-color: var(--cs-card-stroke);
+  }
+  .icon-btn.sm { width: 34px; height: 34px; }
+  .icon-btn.md { width: 36px; height: 36px; }
+  .icon-btn.ghost {
+    width: 36px; height: 36px;
+    background: transparent;
+    border-color: transparent;
+    color: var(--cs-secondary);
+  }
+  .icon-btn svg { width: 20px; height: 20px; }
+  .icon-btn.sm svg { width: 17px; height: 17px; }
+
+  /* Icon tile (iconTile) */
+  .icon-tile {
+    width: 36px; height: 36px;
+    border-radius: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-right: 12px;
+    border: 1px solid var(--cs-card-stroke);
+    background: var(--cs-surface-elevated);
+    color: var(--cs-secondary);
+  }
+  .icon-tile svg { width: 20px; height: 20px; }
+  .icon-tile.lg { width: 44px; height: 44px; margin-right: 0; margin-bottom: 10px; }
+  .icon-tile.lg svg { width: 24px; height: 24px; }
+  .icon-tile.accent { background: var(--cs-surface-tinted); color: var(--cs-accent); border-color: var(--cs-accent-a58); }
+  .icon-tile.success { background: var(--cs-success-container); color: var(--cs-success); border-color: var(--cs-success-a58); }
+  .icon-tile.warning { background: var(--cs-warning-container); color: var(--cs-warning); border-color: var(--cs-warning-a58); }
+  .icon-tile.danger { background: var(--cs-danger-container); color: var(--cs-danger); border-color: var(--cs-danger-a58); }
+
+  /* Search bar (searchBarWithClear) */
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .search-bar {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    min-height: 46px;
+    padding: 2px 6px 2px 12px;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 14px;
+    gap: 6px;
+  }
+  .search-bar:focus-within {
+    border-color: var(--cs-accent);
+  }
+  .search-bar svg { width: 18px; height: 18px; color: var(--cs-secondary); flex-shrink: 0; }
+  .search-input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--cs-primary);
+    font-family: inherit;
+    font-size: 14px;
+    padding: 6px 4px;
+    outline: none;
+  }
+  .search-input::placeholder { color: var(--cs-secondary); opacity: 0.9; }
+
+  .add-ext-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 46px;
+    padding: 6px 12px 6px 11px;
+    background: var(--cs-surface-tinted);
+    border: 1px solid var(--cs-accent-a80);
+    border-radius: 14px;
+    color: var(--cs-accent);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .add-ext-btn svg { width: 17px; height: 17px; }
+
+  /* Category chips (settingMenu / addonsMenu) */
+  .chip-strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    margin-bottom: 8px;
+    scrollbar-width: none;
+  }
+  .chip-strip::-webkit-scrollbar { display: none; }
+  .cat-chip {
+    min-height: 34px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-secondary);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 400;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .cat-chip.active {
+    background: var(--cs-accent);
+    border-color: transparent;
+    color: var(--cs-on-accent);
+    font-weight: 700;
+  }
+
+  /* Scroll body */
+  .scroll-body {
+    max-height: 520px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 1px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cs-card-stroke) transparent;
+  }
+  .scroll-body::-webkit-scrollbar { width: 4px; }
+  .scroll-body::-webkit-scrollbar-thumb {
+    background: var(--cs-card-stroke);
+    border-radius: 999px;
+  }
+
+  /* Section label (sectionLabel) */
+  .section-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    color: var(--cs-accent);
+    text-transform: uppercase;
+    padding: 12px 0 6px 4px;
+  }
+  .section-label.first { padding-top: 2px; }
+  .section-label.danger { color: var(--cs-danger); }
+
+  /* Card container (settingsCard) */
+  .settings-card {
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 16px;
+    overflow: hidden;
+    margin-bottom: 6px;
+  }
+  .card-divider {
+    height: 1px;
+    background: var(--cs-card-stroke);
+    margin: 0 12px;
+  }
+
+  /* Hero card (MainMenuSettingsScreen) */
+  .hero-card {
+    background: var(--cs-surface-tinted);
+    border: 1px solid var(--cs-accent-a80);
+    border-radius: 16px;
+    padding: 13px;
+    margin-bottom: 8px;
+  }
+  .hero-card.warn {
+    background: var(--cs-warning-container);
+    border-color: var(--cs-warning-a95);
+  }
+  .hero-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .hero-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--cs-primary);
+  }
+  .hero-detail {
+    font-size: 11.5px;
+    color: var(--cs-secondary);
+    padding-top: 3px;
+  }
+  .hero-alert-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 9px;
+    padding: 8px 10px;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-warning-a90);
+    border-radius: 12px;
+    color: var(--cs-warning);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    width: 100%;
+    text-align: left;
+    font-family: inherit;
+  }
+  .hero-alert-bar svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .hero-pills {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .quick-pill {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 7px 11px 7px 10px;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    border: 1px solid var(--cs-card-stroke);
+    background: var(--cs-surface-elevated);
+    color: var(--cs-secondary);
+    transition: filter 120ms ease;
+  }
+  .quick-pill.accent {
+    background: var(--cs-surface-tinted);
+    border-color: var(--cs-accent-a70);
+    color: var(--cs-accent);
+  }
+  .quick-pill svg { width: 15px; height: 15px; }
+  .quick-pill:hover { filter: brightness(1.08); }
+
+  /* Setting row (settingMenu / switchRow / valueRow) */
+  .row-item {
+    display: flex;
+    align-items: center;
+    min-height: 54px;
+    padding: 10px 10px 10px 12px;
+    background: transparent;
+    cursor: pointer;
+    width: 100%;
+    text-align: left;
+    border: none;
+    color: inherit;
+    font-family: inherit;
+    transition: background 110ms ease;
+    position: relative;
+  }
+  .row-item:hover { background: var(--cs-ripple); }
+  .row-item.non-clickable { cursor: default; }
+  .row-item.non-clickable:hover { background: transparent; }
+  .row-item.danger { background: var(--cs-danger-container); }
+  .row-item.danger:hover { background: var(--cs-danger-hover); }
+  .row-item.disabled-row { opacity: 0.55; }
+  .row-item.selected-touch { background: var(--cs-surface-tinted); }
+  .row-labels { flex: 1; min-width: 0; margin-right: 8px; }
+  .row-title { font-size: 14px; font-weight: 700; color: var(--cs-primary); line-height: 1.25; }
+  .row-item.danger .row-title { color: var(--cs-danger); }
+  .row-summary { font-size: 11.5px; color: var(--cs-secondary); padding-top: 2px; line-height: 1.3; }
+  .row-item.danger .row-summary { color: var(--cs-danger-soft); }
+  .row-chevron { width: 18px; height: 18px; color: var(--cs-secondary); margin-left: 4px; flex-shrink: 0; }
+  .row-item.danger .row-chevron { color: var(--cs-danger); }
+  .row-inline-choice {
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  /* Android Switch (applySwitchTintCompat) */
+  .switch {
+    position: relative;
+    width: 44px;
+    height: 26px;
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+  }
+  .switch-track {
+    width: 36px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--cs-secondary-a90);
+    margin: 0 auto;
+    transition: background 150ms ease;
+  }
+  .switch-thumb {
+    position: absolute;
+    left: 2px;
+    top: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--cs-secondary);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+    transition: transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1), background 150ms ease;
+  }
+  .switch[aria-checked="true"] .switch-track { background: var(--cs-accent-a90); }
+  .switch[aria-checked="true"] .switch-thumb {
+    transform: translateX(20px);
+    background: var(--cs-accent);
+  }
+
+  /* Control block + segmented control (controlBlock / segmentedControl) */
+  .control-block { padding: 12px 14px 14px; }
+  .control-header { display: flex; align-items: center; gap: 8px; }
+  .control-title { flex: 1; font-size: 14px; font-weight: 700; color: var(--cs-primary); }
+  .control-hint { font-size: 11.5px; color: var(--cs-secondary); padding-top: 3px; line-height: 1.3; }
+  .segmented {
+    display: flex;
+    gap: 4px;
+    margin-top: 10px;
+    padding: 4px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 13px;
+  }
+  .seg-opt {
+    flex: 1;
+    min-height: 40px;
+    padding: 7px 6px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--cs-secondary);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 400;
+    cursor: pointer;
+    text-align: center;
+    line-height: 1.15;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+  .seg-opt.selected {
+    background: var(--cs-seg-active-bg);
+    border-color: var(--cs-accent);
+    color: var(--cs-accent);
+    font-weight: 700;
+  }
+
+  /* Choice chip grid (choiceChipGrid) */
+  .chip-grid {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .chip-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .chip-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .chip-grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+  .chip-grid.cols-5 { grid-template-columns: repeat(5, 1fr); }
+  .choice-chip {
+    min-height: 44px;
+    padding: 7px 6px;
+    border-radius: 11px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    cursor: pointer;
+    text-align: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+  }
+  .choice-chip.selected {
+    background: var(--cs-surface-tinted);
+    border: 1.5px solid var(--cs-accent);
+    color: var(--cs-accent);
+    font-weight: 700;
+  }
+
+  /* Standalone reorderable row cards (Addons, Homepage rows, Custom sort order) */
+  .item-card {
+    display: flex;
+    align-items: center;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 14px;
+    padding: 8px 10px 8px 6px;
+    min-height: 62px;
+    margin-bottom: 6px;
+    transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+    position: relative;
+  }
+  .item-card.addon-card { border-radius: 15px; min-height: 68px; padding: 10px 10px 10px 6px; }
+  .item-card.dragging {
+    opacity: 0.65;
+    border-color: var(--cs-accent);
+    transform: scale(1.01);
+  }
+  .item-card.drag-over {
+    border-color: var(--cs-accent);
+    box-shadow: 0 -2px 0 var(--cs-accent);
+  }
+  .grip-handle {
+    width: 34px;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--cs-secondary);
+    cursor: grab;
+    flex-shrink: 0;
+    touch-action: none;
+  }
+  .grip-handle:active { cursor: grabbing; color: var(--cs-accent); }
+  .grip-handle svg { width: 18px; height: 18px; }
+  .slot-input {
+    width: 44px;
+    height: 38px;
+    margin-right: 8px;
+    border-radius: 10px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .slot-input:focus { outline: none; border-color: var(--cs-accent); }
+  .item-body {
+    flex: 1;
+    min-width: 0;
+    margin-right: 8px;
+    cursor: pointer;
+  }
+  .item-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .item-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--cs-primary);
+    line-height: 1.24;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item-title.lg { font-size: 14.5px; flex: 1; white-space: nowrap; }
+  .item-sub {
+    font-size: 11px;
+    color: var(--cs-secondary);
+    padding-top: 2px;
+    line-height: 1.28;
+  }
+
+  /* Group header in Homepage rows "By source" */
+  .source-header {
+    display: flex;
+    align-items: center;
+    min-height: 46px;
+    padding: 6px 8px 6px 12px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 12px;
+    margin-bottom: 6px;
+    gap: 6px;
+  }
+  .source-toggle {
+    flex: 1;
+    background: transparent;
+    border: none;
+    color: var(--cs-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    padding: 4px 0;
+  }
+  .mini-btn {
+    padding: 5px 8px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid var(--cs-card-stroke);
+    background: var(--cs-surface);
+    color: var(--cs-secondary);
+  }
+  .mini-btn.show {
+    background: var(--cs-surface-tinted);
+    border-color: var(--cs-accent-a70);
+    color: var(--cs-accent);
+  }
+
+  /* Quality & Languages 3-tab icon switcher (FiltersSettingsScreen.buildTabSwitcher) */
+  .ql-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 14px;
+    margin-bottom: 8px;
+  }
+  .ql-tab {
+    flex: 1;
+    min-height: 54px;
+    padding: 7px 6px;
+    border-radius: 11px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--cs-secondary);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-family: inherit;
+    font-size: 11.5px;
+    line-height: 1.15;
+    text-align: center;
+    cursor: pointer;
+  }
+  .ql-tab svg { width: 17px; height: 17px; }
+  .ql-tab.active {
+    background: var(--cs-seg-active-bg);
+    border-color: var(--cs-accent);
+    color: var(--cs-primary);
+    font-weight: 700;
+  }
+  .ql-tab.active svg { color: var(--cs-accent); }
+
+  /* Resolution card grid (FiltersSettingsScreen) */
+  .res-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .res-card {
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 12px;
+    padding: 9px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    position: relative;
+  }
+  .res-card.active {
+    background: var(--cs-surface-tinted);
+    border: 1.5px solid var(--cs-accent);
+  }
+  .res-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .res-badge { font-size: 13px; font-weight: 700; color: var(--cs-primary); }
+  .res-card.active .res-badge { color: var(--cs-accent); }
+  .res-sub { font-size: 10.5px; color: var(--cs-secondary); }
+
+  /* Progress bar (impactCard & Diagnostics) */
+  .impact-card {
+    background: var(--cs-surface-tinted);
+    border: 1px solid var(--cs-accent-a70);
+    border-radius: 14px;
+    padding: 13px;
+    margin-bottom: 6px;
+  }
+  .impact-title { font-size: 13px; font-weight: 700; color: var(--cs-primary); }
+  .impact-detail { font-size: 11.5px; color: var(--cs-secondary); }
+  .progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--cs-secondary-a45);
+    overflow: hidden;
+    margin: 7px 0 5px;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--cs-accent);
+    transition: width 260ms ease;
+  }
+  .progress-fill.warning { background: var(--cs-warning); }
+  .progress-fill.danger { background: var(--cs-danger); }
+
+  /* Notice banner (Backup / Danger zone) */
+  .notice-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    margin-bottom: 6px;
+    background: var(--cs-surface-tinted);
+    border: 1px solid var(--cs-accent-a85);
+    color: var(--cs-secondary);
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+  .notice-banner svg { width: 18px; height: 18px; color: var(--cs-accent); flex-shrink: 0; }
+  .notice-banner.warning {
+    background: var(--cs-warning-container);
+    border-color: var(--cs-warning-a85);
+    color: var(--cs-primary);
+  }
+  .notice-banner.warning svg { color: var(--cs-warning); }
+  .notice-banner.danger {
+    background: var(--cs-danger-container);
+    border-color: var(--cs-danger-a90);
+    padding: 11px 13px;
+  }
+  .notice-banner.danger svg { width: 20px; height: 20px; color: var(--cs-danger); }
+  .notice-banner-title { font-size: 12.5px; font-weight: 700; color: var(--cs-danger); margin-bottom: 2px; }
+
+  /* Link design cards (FormatterSettingsScreen) */
+  .design-card {
+    width: 100%;
+    text-align: left;
+    font-family: inherit;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 15px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    display: block;
+  }
+  .design-card.active {
+    background: var(--cs-surface-tinted);
+    border: 2px solid var(--cs-accent);
+  }
+  .design-card-head { display: flex; align-items: center; gap: 8px; }
+  .design-card-title { flex: 1; font-size: 14.5px; font-weight: 700; color: var(--cs-primary); }
+  .design-card-sub { font-size: 11.5px; color: var(--cs-secondary); padding: 3px 0 8px; }
+  .design-preview-box {
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 11px;
+    padding: 8px 10px 9px;
+  }
+  .design-preview-label {
+    font-size: 9.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--cs-secondary);
+    padding-bottom: 3px;
+  }
+  .design-preview-text {
+    font-size: 12px;
+    color: var(--cs-primary);
+    line-height: 1.35;
+    white-space: pre-line;
+    word-break: break-word;
+  }
+
+  /* Diagnostics metric tiles */
+  .metric-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .metric-tile {
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 14px;
+    padding: 11px;
+  }
+  .metric-tile.warning {
+    background: var(--cs-warning-container);
+    border-color: var(--cs-warning-a80);
+  }
+  .metric-tile.danger {
+    background: var(--cs-danger-container);
+    border-color: var(--cs-danger-a80);
+  }
+  .metric-bar { width: 24px; height: 2px; border-radius: 2px; margin-bottom: 6px; background: var(--cs-accent); opacity: 0.72; }
+  .metric-bar.success { background: var(--cs-success); }
+  .metric-bar.warning { background: var(--cs-warning); }
+  .metric-bar.neutral { background: var(--cs-secondary); }
+  .metric-label { font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cs-accent); }
+  .metric-label.success { color: var(--cs-success); }
+  .metric-label.warning { color: var(--cs-warning); }
+  .metric-label.neutral { color: var(--cs-secondary); }
+  .metric-val { font-size: 17px; font-weight: 700; color: var(--cs-primary); padding: 3px 0 2px; }
+  .metric-detail { font-size: 11px; color: var(--cs-secondary); line-height: 1.25; }
+
+  .timing-row {
+    display: flex;
+    align-items: center;
+    padding: 9px 14px;
+    gap: 8px;
+  }
+  .timing-label { flex: 1; font-size: 12.5px; color: var(--cs-secondary); }
+  .timing-val { font-size: 12.5px; font-weight: 700; color: var(--cs-primary); white-space: nowrap; }
+
+  .req-card {
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 6px;
+  }
+  .req-card.danger {
+    background: var(--cs-danger-container);
+    border-color: var(--cs-danger-a90);
+  }
+
+  /* Empty state card */
+  .empty-card {
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 16px;
+    padding: 20px 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .empty-title { font-size: 14.5px; font-weight: 700; color: var(--cs-primary); }
+  .empty-sub { font-size: 12.5px; color: var(--cs-secondary); padding-top: 4px; max-width: 320px; line-height: 1.38; }
+
+  /* Footer (addFooter) */
+  .shell-footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding-top: 10px;
+    flex-shrink: 0;
+  }
+  .btn-footer {
+    min-height: 44px;
+    padding: 9px 18px;
+    border-radius: 12px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border: none;
+    transition: filter 120ms ease, transform 80ms ease;
+  }
+  .btn-footer:active { transform: scale(0.97); }
+  .btn-footer.primary {
+    background: var(--cs-accent);
+    color: var(--cs-on-accent);
+  }
+  .btn-footer.secondary {
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-primary);
+    padding: 9px 14px;
+  }
+  .btn-footer:hover { filter: brightness(1.08); }
+
+  /* Prompt input */
+  .prompt-input {
+    width: 100%;
+    padding: 13px 14px;
+    border-radius: 14px;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-primary);
+    font-family: inherit;
+    font-size: 16px;
+    outline: none;
+    margin-top: 4px;
+  }
+  .prompt-input:focus { border-color: var(--cs-accent); }
+  .validation-error {
+    margin-top: 6px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: var(--cs-danger-container);
+    border: 1px solid var(--cs-danger-a90);
+    color: var(--cs-danger);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .paste-btn {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--cs-surface-tinted);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-accent);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* Toast & Undo Snackbar (rendered inside dialog wrapper so it scales cleanly) */
+  .toast-pill {
+    position: absolute;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%) translateY(12px);
+    padding: 9px 16px;
+    border-radius: 999px;
+    background: rgba(28,30,36,0.95);
+    border: 1px solid rgba(255,255,255,0.14);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 180ms ease;
+    white-space: nowrap;
+    max-width: 90%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    z-index: 40;
+  }
+  .toast-pill.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .undo-snackbar {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: calc(100% - 28px);
+    max-width: 420px;
+    padding: 10px 10px 10px 16px;
+    border-radius: 14px;
+    background: var(--cs-primary);
+    border: 1px solid var(--cs-card-stroke);
+    color: var(--cs-bg);
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    z-index: 45;
+  }
+  .undo-snackbar button {
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 10px;
+    border: none;
+    background: rgba(128,128,128,0.14);
+    color: var(--cs-accent);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* Context menu (long-press / right-click fallback) */
+  .context-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    border-radius: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 50;
+  }
+  .context-sheet {
+    width: 100%;
+    max-width: 300px;
+    background: var(--cs-surface-elevated);
+    border: 1px solid var(--cs-card-stroke);
+    border-radius: 16px;
+    padding: 8px;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.55);
+  }
+  .context-head {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--cs-secondary);
+    padding: 6px 10px 8px;
+    border-bottom: 1px solid var(--cs-card-stroke);
+    margin-bottom: 4px;
+  }
+  .context-action {
+    width: 100%;
+    text-align: left;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: transparent;
+    border: none;
+    color: var(--cs-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .context-action:hover { background: var(--cs-ripple); }
+  .context-action.danger { color: var(--cs-danger); }
+
+  /* Subtle hover reveal actions indicator */
+  .row-quick-hint {
+    font-size: 10px;
+    color: var(--cs-secondary);
+    opacity: 0;
+    transition: opacity 120ms ease;
+    margin-left: 6px;
+  }
+  .item-card:hover .row-quick-hint,
+  .item-card.selected-touch .row-quick-hint { opacity: 0.78; }
+
+  .multi-check-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 13.5px;
+    color: var(--cs-primary);
+  }
+  .multi-check-row:hover { background: var(--cs-ripple); }
+  .multi-check-row input[type="checkbox"] {
+    width: 18px; height: 18px;
+    accent-color: var(--cs-accent);
+    flex-shrink: 0;
+  }
+
+  .utility-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 2px 6px;
+  }
+  .utility-bar .spacer { flex: 1; }
+  .utility-btn {
+    padding: 6px 10px;
+    border-radius: 14px;
+    border: 1px solid var(--cs-card-stroke);
+    background: var(--cs-surface-elevated);
+    color: var(--cs-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .utility-btn.accent {
+    background: var(--cs-surface-tinted);
+    border-color: var(--cs-accent-a60);
+    color: var(--cs-accent);
+  }
+
+  .notes-panel {
+    width: 100%;
+    max-width: 780px;
+    margin: 14px auto 0;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(17,19,24,0.72);
+    border: 1px solid rgba(255,255,255,0.08);
+    font-size: 11px;
+    line-height: 1.45;
+    color: #9aa2b4;
+    text-align: center;
+  }
+  .notes-panel strong { color: #d6dce8; }
+</style>
+</head>
+<body>
+
+  <!-- =================================================================
+       PREVIEW-ONLY CONTROL BAR (outside simulated app window)
+       ================================================================= -->
+  <div class="preview-bar" role="region" aria-label="Preview controls">
+    <div class="preview-brand">
+      <span class="preview-dot"></span>
+      <span>Addension Preview</span>
+      <span class="preview-tag">1:1 UI Mockup</span>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Screen</span>
+      <select class="ctrl-select" id="ctrl-screen" aria-label="Jump to screen">
+        <option value="main">Control Center (Addension)</option>
+        <option value="addons">Addons</option>
+        <option value="addon-detail">Addon Detail</option>
+        <option value="rows">Homepage rows</option>
+        <option value="filters">Quality &amp; Languages</option>
+        <option value="sorting">Sorting</option>
+        <option value="custom-sort">Custom sort order</option>
+        <option value="design">Link design</option>
+        <option value="profiles-quick">Switch profile (Hub)</option>
+        <option value="profiles">Profiles Manager</option>
+        <option value="behavior">Behavior</option>
+        <option value="backup">Backup and restore</option>
+        <option value="diagnostics">Streaming diagnostics</option>
+        <option value="title-test">Title test results</option>
+        <option value="danger">Danger zone</option>
+      </select>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Theme</span>
+      <div class="ctrl-seg" role="group" aria-label="Theme">
+        <button class="ctrl-btn active" data-theme="sage">Dark Sage</button>
+        <button class="ctrl-btn" data-theme="blue">Dark Blue</button>
+        <button class="ctrl-btn" data-theme="amoled">AMOLED</button>
+        <button class="ctrl-btn" data-theme="light">Light</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Backdrop</span>
+      <div class="ctrl-seg" role="group" aria-label="Backdrop">
+        <button class="ctrl-btn active" data-bg="cloudstream">App</button>
+        <button class="ctrl-btn" data-bg="wallpaper">Wallpaper</button>
+        <button class="ctrl-btn" data-bg="dark">Dark</button>
+        <button class="ctrl-btn" data-bg="checker">Checker</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Window</span>
+      <div class="ctrl-seg" role="group" aria-label="Window focus">
+        <button class="ctrl-btn active" data-focus="focused">Focused</button>
+        <button class="ctrl-btn" data-focus="unfocused">Unfocused</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Width</span>
+      <div class="ctrl-seg" role="group" aria-label="Window width">
+        <button class="ctrl-btn active" data-width="desktop">560dp</button>
+        <button class="ctrl-btn" data-width="phone">Phone</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">State</span>
+      <select class="ctrl-select" id="ctrl-state" aria-label="Mock state">
+        <option value="healthy">Populated · OK</option>
+        <option value="alerts">Slow / Failing Alerts</option>
+        <option value="empty">Fresh Install (Empty)</option>
+        <option value="idle">Diagnostics Idle</option>
+      </select>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Size</span>
+      <div class="ctrl-seg" role="group" aria-label="Preview scale">
+        <button class="ctrl-btn active" data-size="fit">Fit</button>
+        <button class="ctrl-btn" data-size="1">100%</button>
+        <button class="ctrl-btn" data-size="0.9">90%</button>
+        <button class="ctrl-btn" data-size="0.8">80%</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="preview-caption">
+    <span><strong>Live interactive mockup</strong> synced to <code>Addension/src/main/kotlin/com/multistremio/</code></span>
+    <span>Tip: Click/tap rows, switches, tabs, drag grips (or use arrows), and long-press / right-click rows for quick actions.</span>
+  </div>
+
+  <!-- =================================================================
+       SIMULATED CLOUDSTREAM STAGE
+       ================================================================= -->
+  <div class="stage" id="stage" data-bg="cloudstream">
+    <div class="scale-viewport" id="scale-viewport">
+      <div class="scale-content" id="scale-content">
+        <div class="host-chrome" id="host-chrome">
+          <!-- Subtle CloudStream host chrome when backdrop = App -->
+          <div class="host-statusbar">
+            <span>4:47</span>
+            <span style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:10px;opacity:0.8">Wi-Fi · 82%</span>
+            </span>
+          </div>
+          <div class="host-appbar">
+            <span style="font-size:18px">←</span>
+            <span>Addension</span>
+            <div class="host-appbar-actions">
+              <span style="font-size:13px;border:1.5px solid currentColor;border-radius:4px;padding:0 3px">≡</span>
+              <span style="font-size:13px">あ</span>
+            </div>
+          </div>
+          <div class="host-scrim">
+            <div class="dialog-host" id="dialog-host">
+              <div id="app-mount"></div>
+              <div class="toast-pill" id="toast-pill" role="status" aria-live="polite"></div>
+              <div id="snackbar-mount"></div>
+              <div id="context-mount"></div>
+            </div>
+          </div>
+          <div class="host-navbar">
+            <div class="host-nav-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7 M5 10v10h14V10 M9 20v-6h6v6"/></svg></div>
+            <div class="host-nav-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M21 21l-6 -6"/></svg></div>
+            <div class="host-nav-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v12H4z M4 10h16"/></svg></div>
+            <div class="host-nav-item"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12 M7 10l5 5 5-5 M4 19h16"/></svg></div>
+            <div class="host-nav-item active"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="notes-panel">
+      <strong>Browser vs. Android notes:</strong> Colors, surfaces, hairlines, radii, typography sizes, and all 33 SVG icon paths mirror <code>UiKit.kt</code>, <code>SettingsComponents.kt</code>, and <code>Icons.kt</code> directly. Minor native differences: Android renders <em>Roboto</em> via Skia with platform switch thumbs and <code>RippleDrawable</code> ink splashes, while browsers render CSS box-shadows and scrollbars instead of the OS compositor dialog elevation/dim layer. Sample addons/metrics shown in this preview exist only inside <code>preview/index.html</code>.
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =====================================================================
+     EXACT SVG ICON PATHS (verbatim from Icons.kt)
+     ===================================================================== */
+  const ICONS = {
+    'chevron-right': 'M9 6l6 6l-6 6',
+    'arrow-left': 'M5 12h14 M5 12l6 6 M5 12l6 -6',
+    'arrow-up': 'M12 19V5 M5 12l7-7 7 7',
+    'arrow-down': 'M12 5v14 M5 12l7 7 7-7',
+    'check': 'M5 12l5 5l10 -10',
+    'plus': 'M12 5v14 M5 12h14',
+    'close': 'M18 6l-12 12 M6 6l12 12',
+    'search': 'M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0 M21 21l-6 -6',
+    'trash': 'M4 7h16 M10 11v6 M14 11v6 M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12 M9 7v-3h6v3',
+    'grip': 'M9 6h.01 M9 12h.01 M9 18h.01 M15 6h.01 M15 12h.01 M15 18h.01',
+    'addons': 'M8 8h-2a2 2 0 0 0-2 2v2a2 2 0 0 1 0 4v2a2 2 0 0 0 2 2h2a2 2 0 0 1 4 0h2a2 2 0 0 0 2-2v-2a2 2 0 0 1 0-4v-2a2 2 0 0 0-2-2h-2a2 2 0 0 1-4 0z',
+    'rows': 'M4 5h16 M4 12h16 M4 19h16 M8 5v0 M8 12v0 M8 19v0',
+    'filter': 'M4 6h16 M7 12h10 M10 18h4 M8 4v4 M16 10v4 M12 16v4',
+    'sort': 'M7 4v16 M4 17l3 3 3-3 M17 20V4 M14 7l3-3 3 3',
+    'caption': 'M3 6h18v12H3z M7 10h3 M14 10h3 M7 14h3 M14 14h3',
+    'profile': 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 20a8 8 0 0 1 16 0',
+    'bolt': 'M13 2 4 14h7l-1 8 10-13h-7z',
+    'backup': 'M12 16V4 M7 9l5-5 5 5 M4 15v5h16v-5',
+    'diagnostics': 'M3 12h4l3-8 4 16 3-8h4',
+    'refresh': 'M20 7v5h-5 M4 17v-5h5 M5.5 9a7 7 0 0 1 12-2L20 12 M4 12l2.5 5a7 7 0 0 0 12-2',
+    'copy': 'M8 8h12v13H8z M4 16V3h12',
+    'share': 'M12 16V3 M7 8l5-5 5 5 M4 13v7h16v-7',
+    'history': 'M3 12a9 9 0 1 0 3-7 M3 4v5h5 M12 7v5l4 2',
+    'play': 'M7 4l13 8-13 8z',
+    'edit': 'M4 20h4l12-12-4-4L4 16z M13 7l4 4',
+    'home': 'M3 11 12 4l9 7 M5 10v10h14V10 M9 20v-6h6v6',
+    'clipboard': 'M8 4h8v4H8z M6 6H4v15h16V6h-2 M8 12h8 M8 16h8',
+    'download': 'M12 3v12 M7 10l5 5 5-5 M4 19h16',
+    'upload': 'M12 15V3 M7 8l5-5 5 5 M4 15v5h16v-5',
+    'help': 'M9 9a3 3 0 1 1 5 2c-1.5 1-2 1.5-2 3 M12 18v.01 M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20',
+    'shield': 'M12 3l8 3v6c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6z',
+    'link': 'M10 13a5 5 0 0 0 7.5 0.5l2.5-2.5a5 5 0 0 0-7-7l-1.5 1.5 M14 11a5 5 0 0 0-7.5-0.5L4 13a5 5 0 0 0 7 7l1.5-1.5',
+    'alert': 'M12 3l9 16H3z M12 10v4 M12 17v.01',
+  };
+
+  function svg(name, cls = '', strokeWidth = 2) {
+    const d = ICONS[name] || ICONS['chevron-right'];
+    return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  }
+
+  /* =====================================================================
+     EXACT PALETTE MATH (from UiKit.kt:126-137, 434-530)
+     ===================================================================== */
+  const hexToRgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const rgbToHex = (r, g, b) => '#' + [r, g, b].map(v => Math.max(0, Math.min(255, v | 0)).toString(16).padStart(2, '0')).join('');
+  const blendColor = (fromHex, toHex, ratio) => {
+    const a = hexToRgb(fromHex), b = hexToRgb(toHex);
+    const inv = 1 - ratio;
+    return rgbToHex(a[0]*inv + b[0]*ratio, a[1]*inv + b[1]*ratio, a[2]*inv + b[2]*ratio);
+  };
+  const withAlpha = (hex, alpha255) => {
+    const [r, g, b] = hexToRgb(hex);
+    return `rgba(${r},${g},${b},${(alpha255 / 255).toFixed(3)})`;
+  };
+  const isDarkBg = (hex) => {
+    const [r, g, b] = hexToRgb(hex);
+    return (299 * r + 587 * g + 114 * b) < 128000;
+  };
+
+  const THEMES = {
+    sage:   { bg: '#161417', primary: '#ece7ea', secondary: '#a6a0a5', accent: '#c3de85' }, // matches device screenshots
+    blue:   { bg: '#141720', primary: '#f0f3f8', secondary: '#9aa3b2', accent: '#4d94ff' },
+    amoled: { bg: '#000000', primary: '#ece7ea', secondary: '#a6a0a5', accent: '#c3de85' },
+    light:  { bg: '#f6f7f9', primary: '#181a1f', secondary: '#686c76', accent: '#3b76f6' }, // UiKit.kt exact fallback
+  };
+
+  function applyTheme(themeKey) {
+    const t = THEMES[themeKey] || THEMES.sage;
+    const isDark = isDarkBg(t.bg);
+    const [br, bg, bb] = hexToRgb(t.bg);
+    const isAmoled = br <= 8 && bg <= 8 && bb <= 8;
+
+    const surface = isAmoled ? '#0f1116'
+      : isDark ? blendColor(t.bg, '#ffffff', 0.06)
+      : blendColor(t.bg, '#ffffff', 0.85);
+    const surfaceElevated = isAmoled ? '#181b22'
+      : isDark ? blendColor(surface, '#ffffff', 0.055)
+      : blendColor(t.bg, t.secondary, 0.07);
+    const surfaceTinted = withAlpha(t.accent, isDark ? 30 : 18);
+    const cardStroke = isAmoled ? withAlpha(t.primary, 48)
+      : isDark ? withAlpha(t.primary, 32)
+      : withAlpha(t.secondary, 36);
+    const danger = isDark ? '#ff8a80' : '#d32f2f';
+    const success = isDark ? '#81c784' : '#2e7d32';
+    const warning = isDark ? '#ffb74d' : '#b26a00';
+    const onAccent = isDarkBg(t.accent) ? '#ffffff' : '#111318';
+
+    const root = document.documentElement.style;
+    root.setProperty('--cs-bg', t.bg);
+    root.setProperty('--cs-primary', t.primary);
+    root.setProperty('--cs-secondary', t.secondary);
+    root.setProperty('--cs-accent', t.accent);
+    root.setProperty('--cs-on-accent', onAccent);
+    root.setProperty('--cs-surface', surface);
+    root.setProperty('--cs-surface-elevated', surfaceElevated);
+    root.setProperty('--cs-surface-tinted', surfaceTinted);
+    root.setProperty('--cs-seg-active-bg', isDark ? surfaceTinted : surface);
+    root.setProperty('--cs-card-stroke', cardStroke);
+    root.setProperty('--cs-ripple', withAlpha(t.accent, 42));
+    root.setProperty('--cs-secondary-a45', withAlpha(t.secondary, 45));
+    root.setProperty('--cs-secondary-a90', withAlpha(t.secondary, 90));
+    root.setProperty('--cs-accent-a58', withAlpha(t.accent, 58));
+    root.setProperty('--cs-accent-a60', withAlpha(t.accent, 60));
+    root.setProperty('--cs-accent-a70', withAlpha(t.accent, 70));
+    root.setProperty('--cs-accent-a72', withAlpha(t.accent, 72));
+    root.setProperty('--cs-accent-a80', withAlpha(t.accent, 80));
+    root.setProperty('--cs-accent-a85', withAlpha(t.accent, 85));
+    root.setProperty('--cs-accent-a90', withAlpha(t.accent, 90));
+    root.setProperty('--cs-accent-a110', withAlpha(t.accent, 110));
+    root.setProperty('--cs-danger', danger);
+    root.setProperty('--cs-danger-soft', withAlpha(danger, 215));
+    root.setProperty('--cs-danger-container', withAlpha(danger, isDark ? 32 : 18));
+    root.setProperty('--cs-danger-hover', withAlpha(danger, 44));
+    root.setProperty('--cs-danger-a58', withAlpha(danger, 58));
+    root.setProperty('--cs-danger-a72', withAlpha(danger, 72));
+    root.setProperty('--cs-danger-a80', withAlpha(danger, 80));
+    root.setProperty('--cs-danger-a90', withAlpha(danger, 90));
+    root.setProperty('--cs-success', success);
+    root.setProperty('--cs-success-container', withAlpha(success, isDark ? 32 : 18));
+    root.setProperty('--cs-success-a58', withAlpha(success, 58));
+    root.setProperty('--cs-success-a72', withAlpha(success, 72));
+    root.setProperty('--cs-warning', warning);
+    root.setProperty('--cs-warning-container', withAlpha(warning, isDark ? 34 : 20));
+    root.setProperty('--cs-warning-a58', withAlpha(warning, 58));
+    root.setProperty('--cs-warning-a72', withAlpha(warning, 72));
+    root.setProperty('--cs-warning-a80', withAlpha(warning, 80));
+    root.setProperty('--cs-warning-a85', withAlpha(warning, 85));
+    root.setProperty('--cs-warning-a90', withAlpha(warning, 90));
+    root.setProperty('--cs-warning-a95', withAlpha(warning, 95));
+  }
+
+  /* =====================================================================
+     REAL CONSTANTS FROM SettingsModel.kt / FiltersSettingsScreen.kt / StreamLogic.kt
+     ===================================================================== */
+  const SORT_PRESETS = [
+    { id: 'BEST_QUALITY', label: 'Best quality' },
+    { id: 'QUALITY_SEEDERS', label: 'Resolution, then most seeders' },
+    { id: 'LARGEST', label: 'Largest file first' },
+    { id: 'SMALLEST', label: 'Smallest file first' },
+    { id: 'MOST_SEEDERS', label: 'Most seeders first' },
+    { id: 'ADDON_ORDER', label: 'Addon order' },
+  ];
+
+  const SORT_CRITERIA = {
+    resolution: { title: 'Resolution', desc: 'Higher or lower video resolution' },
+    source: { title: 'Source', desc: 'REMUX, BluRay, WEB-DL and other source types' },
+    hdr: { title: 'HDR', desc: 'Dolby Vision, HDR10+ and other HDR formats' },
+    seeders: { title: 'Seeders', desc: 'Number of available torrent seeders' },
+    size: { title: 'File size', desc: 'Larger or smaller files' },
+    addon: { title: 'Addon order', desc: 'Position of the addon in your priority list' },
+  };
+
+  const RES_OPTIONS = [
+    { res: 2160, badge: '4K', chipLabel: '4K', sub: '2160p UHD' },
+    { res: 1440, badge: '2K', chipLabel: '1440p', sub: '1440p QHD' },
+    { res: 1080, badge: 'FHD', chipLabel: '1080p', sub: '1080p HD' },
+    { res: 720, badge: 'HD', chipLabel: '720p', sub: '720p HD' },
+    { res: 576, badge: '576p', chipLabel: '576p', sub: '576p SD' },
+    { res: 480, badge: 'SD', chipLabel: '480p', sub: '480p SD' },
+    { res: 360, badge: '360p', chipLabel: '360p', sub: '360p Low' },
+    { res: 240, badge: '240p', chipLabel: '240p', sub: '240p Low' },
+    { res: 0, badge: '?', chipLabel: 'Unknown', sub: 'Unlabeled' },
+  ];
+
+  const LANGUAGES = [
+    ['hi','Hindi'], ['en','English'], ['ta','Tamil'], ['te','Telugu'],
+    ['ml','Malayalam'], ['kn','Kannada'], ['bn','Bengali'], ['mr','Marathi'],
+    ['pa','Punjabi'], ['gu','Gujarati'], ['ur','Urdu'], ['ja','Japanese'],
+    ['ko','Korean'], ['zh','Chinese'], ['es','Spanish'], ['fr','French'],
+  ];
+
+  const FORMAT_FIELDS = [
+    { id: 'addon', label: 'Addon name', desc: 'The outer extension supplying streams', sample: 'Example Addon' },
+    { id: 'provider', label: 'Provider / source name', desc: 'Inner provider of an aggregator addon', sample: 'MovieBoxIN' },
+    { id: 'quality', label: 'Video quality', desc: '4K, 1080p, 720p and similar', sample: '4K' },
+    { id: 'source', label: 'Video source', desc: 'WEB-DL, BluRay, REMUX and similar', sample: 'WEB-DL' },
+    { id: 'hdr', label: 'HDR format', desc: 'HDR10, Dolby Vision and similar', sample: 'HDR10' },
+    { id: 'codec', label: 'Video codec', desc: 'HEVC, AV1 or AVC', sample: 'HEVC' },
+    { id: 'audio', label: 'Audio format', desc: 'Atmos, TrueHD, DTS, AAC and similar', sample: 'Atmos' },
+    { id: 'language', label: 'Audio language', desc: 'Languages detected from release name', sample: 'BENG/ENG' },
+    { id: 'subtitles', label: 'Subtitle languages', desc: 'Subtitle tracks available', sample: 'EN, BN' },
+    { id: 'size', label: 'File size', desc: 'Approximate file size', sample: '1.4 GB' },
+    { id: 'seeders', label: 'Seeders', desc: 'Seeder count for torrents', sample: '—' },
+    { id: 'cache', label: 'Cache status', desc: 'Cached or uncached', sample: 'Direct' },
+    { id: 'link_type', label: 'Link type', desc: 'Direct link or magnet link', sample: 'HTTP' },
+    { id: 'release', label: 'Release name', desc: 'Original filename or release title', sample: 'Example.Movie.2026.2160p.WEB-DL.HDR10.HEVC.Atmos.BENG.ENG' },
+  ];
+
+  const SEPARATORS = [
+    { label: 'Dot ·', value: ' · ' },
+    { label: 'Bar |', value: ' | ' },
+    { label: 'Bullet •', value: ' • ' },
+    { label: 'Dash —', value: ' — ' },
+    { label: 'Slash /', value: ' / ' },
+    { label: 'New line', value: '\n' },
+  ];
+
+  /* =====================================================================
+     SIMULATED PREVIEW STATE (preview-only sample data)
+     ===================================================================== */
+  function createMockState(mode = 'healthy') {
+    const isEmpty = mode === 'empty';
+    const hasAlerts = mode === 'alerts';
+    const isIdle = mode === 'idle';
+    return {
+      screen: 'main',
+      history: [],
+      search: '',
+      mainCategory: 'All',
+      addonFilterTab: 'All',
+      rowsMode: 'all', // all | source
+      collapsedSources: new Set(),
+      qlTab: 0, // 0 res, 1 playback, 2 lang
+      backupFullMode: false,
+      refreshPending: false,
+      selectedAddonId: 'cncverse',
+      selectedProfileName: 'Home',
+      modal: null, // { type, ... }
+      toastTimer: null,
+      snackbarTimer: null,
+      activeProfile: 'Home',
+      timeoutSec: 30,
+      fetchSubtitles: true,
+      subtitleLanguages: ['en'],
+      retryFailedAddonOnce: true,
+      progressiveLinks: true,
+      maxParallelAddonRequests: 8,
+      manifestRefreshSchedule: 'MANUAL',
+      rowTitleMode: 'OFF',
+      filterPreset: 'BALANCED',
+      filter: {
+        allowedResolutions: [2160, 1440, 1080, 720, 576, 480, 360, 240, 0],
+        hideCam: true,
+        hideMagnets: false,
+        hideUncachedDebrid: false,
+        hevcMode: 0,
+        hdrMode: 0,
+        minSizeMb: 0,
+        maxSizeGb: 0,
+        maxPerAddon: 0,
+        maxTotal: 0,
+        requireLanguages: [],
+        strictLanguage: false,
+      },
+      sort: {
+        preset: 'BEST_QUALITY',
+        cachedFirst: false,
+        preferKeywords: [],
+        preferLanguages: ['en', 'hi'],
+        preferCodecs: [],
+        preferAudio: [],
+        overrideAppQuality: false,
+        customOrder: [
+          { id: 'resolution', desc: true },
+          { id: 'source', desc: true },
+          { id: 'hdr', desc: true },
+          { id: 'seeders', desc: true },
+          { id: 'size', desc: true },
+          { id: 'addon', desc: false },
+        ],
+      },
+      streamFormat: {
+        enabled: false,
+        designPreset: 'DETAILED',
+        fields: ['addon','quality','source','hdr','codec','audio','language','subtitles','size','cache','link_type','release'],
+        separator: ' · ',
+        showLabels: false,
+      },
+      snapshots: isEmpty ? 0 : 4,
+      addons: isEmpty ? [] : [
+        {
+          id: 'cncverse', name: 'CNCVerse Bridge · Cloudstream', enabled: true,
+          url: 'https://bridge.example.invalid/manifest.json',
+          health: hasAlerts ? 'Slow' : 'OK', elapsedMs: hasAlerts ? 3420 : 312,
+          useCatalogs: true, useOther: false, useMeta: true, useStreams: true, useSubtitles: true,
+          timeoutSec: null, maxLinks: 0, useUniversalFilter: true, useAddonFilter: false,
+        },
+        {
+          id: 'hdhub', name: 'HdHub', enabled: true,
+          url: 'https://hdhub.example.invalid/manifest.json',
+          health: hasAlerts ? 'Failing' : 'OK', elapsedMs: hasAlerts ? 10346 : 735,
+          useCatalogs: true, useOther: true, useMeta: false, useStreams: true, useSubtitles: false,
+          timeoutSec: 30, maxLinks: 10, useUniversalFilter: false, useAddonFilter: true,
+        },
+        {
+          id: 'opensubs', name: 'OpenSubtitles v3', enabled: true,
+          url: 'https://subs.example.invalid/manifest.json',
+          health: 'OK', elapsedMs: 184,
+          useCatalogs: false, useOther: false, useMeta: false, useStreams: false, useSubtitles: true,
+          timeoutSec: null, maxLinks: 0, useUniversalFilter: true, useAddonFilter: false,
+        },
+        {
+          id: 'cinemeta', name: 'Cinemeta', enabled: false,
+          url: 'https://cinemeta.example.invalid/manifest.json',
+          health: 'Disabled', elapsedMs: null,
+          useCatalogs: true, useOther: false, useMeta: true, useStreams: false, useSubtitles: false,
+          timeoutSec: null, maxLinks: 0, useUniversalFilter: true, useAddonFilter: false,
+        },
+      ],
+      rows: isEmpty ? [] : [
+        { key: 'r1', title: 'AI Suggestions - Mixed', source: 'Xperience', enabled: true, ext: false },
+        { key: 'r2', title: 'New Releases - Movies', source: 'Xperience', enabled: true, ext: false },
+        { key: 'r3', title: 'New Releases - Series', source: 'Xperience', enabled: true, ext: false },
+        { key: 'r4', title: 'For You - Movies', source: 'Xperience', enabled: true, ext: false },
+        { key: 'r5', title: 'For You - Series', source: 'Xperience', enabled: true, ext: false },
+        { key: 'r6', title: 'Trending · HD', source: 'HdHub', enabled: true, ext: true },
+        { key: 'r7', title: 'Dual Audio Releases', source: 'CNCVerse Bridge', enabled: false, ext: true },
+      ],
+      profiles: {
+        'Home': { summary: 'Any res · Best quality · Detailed · Subs on', resMax: 'Any', preset: 'BEST_QUALITY', subs: true, design: 'DETAILED' },
+        'Balanced': { summary: '≤1080p · Best quality · Detailed · Subs on', resMax: '1080p', preset: 'BEST_QUALITY', subs: true, design: 'DETAILED' },
+        'Mobile data': { summary: '≤720p · ≤4 GB · Smallest file · Compact · Subs off', resMax: '720p', preset: 'SMALLEST', subs: false, design: 'COMPACT' },
+      },
+      diagnostics: isIdle || isEmpty ? null : {
+        time: '2026-12-21 09:42:18',
+        durationMs: hasAlerts ? 10382 : 764,
+        emittedLinks: 4,
+        playableCandidates: 4,
+        keptAfterFilters: 4,
+        hiddenBeforeEmission: 0,
+        firstLinkMs: 318,
+        firstBatchLinks: 2,
+        completedAddons: hasAlerts ? 1 : 2,
+        expectedAddons: 2,
+        rawStreams: 7,
+        addonSubtitles: 3,
+        requests: [
+          { addonName: 'CNCVerse Bridge · Cloudstream', resource: 'stream', status: hasAlerts ? 'SLOW' : 'OK', elapsedMs: hasAlerts ? 3420 : 732, queueWaitMs: 2 },
+          { addonName: 'HdHub', resource: 'stream', status: hasAlerts ? 'TIMEOUT' : 'OK', elapsedMs: hasAlerts ? 10346 : 735, queueWaitMs: 4 },
+          { addonName: 'OpenSubtitles v3', resource: 'subtitles', status: 'OK', elapsedMs: 184, queueWaitMs: 0 },
+        ],
+      },
+      titleTest: {
+        id: 'tt0167190',
+        results: [
+          { addonName: 'CNCVerse Bridge · Cloudstream', streamCount: 3, playableCount: 2, elapsedMs: 732, error: null },
+          { addonName: 'HdHub', streamCount: 4, playableCount: 2, elapsedMs: 735, error: hasAlerts ? 'SocketTimeoutException' : null },
+        ],
+      },
+      selectedRowTouch: null,
+    };
+  }
+
+  let state = createMockState('healthy');
+  const mount = document.getElementById('app-mount');
+  const toastEl = document.getElementById('toast-pill');
+  const snackbarMount = document.getElementById('snackbar-mount');
+  const contextMount = document.getElementById('context-mount');
+  const ctrlScreen = document.getElementById('ctrl-screen');
+  const ctrlState = document.getElementById('ctrl-state');
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+  function showToast(msg) {
+    clearTimeout(state.toastTimer);
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    state.toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+  const toastSaved = () => showToast('Saved');
+
+  function showSnackbar(msg, undoFn) {
+    clearTimeout(state.snackbarTimer);
+    snackbarMount.innerHTML = `<div class="undo-snackbar" role="status"><span style="flex:1">${esc(msg)}</span><button type="button" id="undo-btn">UNDO</button></div>`;
+    snackbarMount.querySelector('#undo-btn').onclick = () => {
+      snackbarMount.innerHTML = '';
+      undoFn();
+    };
+    state.snackbarTimer = setTimeout(() => { snackbarMount.innerHTML = ''; }, 7000);
+  }
+
+  function showContextMenu(title, actions) {
+    contextMount.innerHTML = `
+      <div class="context-backdrop" id="ctx-bg">
+        <div class="context-sheet" role="menu">
+          <div class="context-head">${esc(title)}</div>
+          ${actions.map((a, i) => `<button type="button" class="context-action ${a.danger ? 'danger' : ''}" data-ctx="${i}">${esc(a.label)}</button>`).join('')}
+        </div>
+      </div>`;
+    contextMount.querySelector('#ctx-bg').onclick = (e) => {
+      if (e.target.id === 'ctx-bg') contextMount.innerHTML = '';
+    };
+    contextMount.querySelectorAll('[data-ctx]').forEach(btn => {
+      btn.onclick = () => {
+        const a = actions[Number(btn.dataset.ctx)];
+        contextMount.innerHTML = '';
+        if (a && a.run) a.run();
+      };
+    });
+  }
+
+  function navigate(screen, push = true) {
+    if (push && state.screen !== screen) state.history.push(state.screen);
+    state.screen = screen;
+    state.modal = null;
+    state.selectedRowTouch = null;
+    if (ctrlScreen.value !== screen && [...ctrlScreen.options].some(o => o.value === screen)) {
+      ctrlScreen.value = screen;
+    }
+    render();
+  }
+
+  function goBack() {
+    if (state.modal) { state.modal = null; render(); return; }
+    if (state.history.length > 0) {
+      navigate(state.history.pop(), false);
+    } else if (state.screen !== 'main') {
+      navigate('main', false);
+    } else {
+      showToast('Dialog closed (Addension settings)');
+    }
+  }
+
+  /* =====================================================================
+     REUSABLE UI BUILDERS (1:1 with UiKit.kt / SettingsComponents.kt)
+     ===================================================================== */
+  const badgeHtml = (label, tone = 'neutral', extra = '') =>
+    `<span class="badge ${tone} ${extra}">${esc(label)}</span>`;
+
+  const iconTileHtml = (name, tone = 'accent', lg = false) =>
+    `<span class="icon-tile ${tone} ${lg ? 'lg' : ''}">${svg(name)}</span>`;
+
+  const switchHtml = (checked, id, label) =>
+    `<button type="button" class="switch" role="switch" aria-checked="${checked}" aria-label="${esc(label)}" data-switch="${esc(id)}"><span class="switch-track"></span><span class="switch-thumb"></span></button>`;
+
+  const shellHtml = ({ eyebrow, badge, badgeTone = 'accent', title, desc, back = true, help = false, refreshNotice = false, body, footer }) => `
+    <div class="shell-root">
+      <div class="shell-header">
+        <div class="shell-top-meta">
+          <div class="shell-eyebrow">${esc(eyebrow)}</div>
+          ${badge ? badgeHtml(badge, badgeTone) : ''}
+        </div>
+        <div class="shell-title-row">
+          ${back ? `<div class="shell-back-wrap"><button type="button" class="icon-btn" id="btn-back" aria-label="Back">${svg('arrow-left')}</button></div>` : ''}
+          <h1 class="shell-title">${esc(title)}</h1>
+          ${help ? `<div class="shell-help-wrap"><button type="button" class="icon-btn accent-fill" id="btn-help" aria-label="Help for ${esc(title)}">${svg('help')}</button></div>` : ''}
+        </div>
+        ${desc ? `<div class="shell-desc">${esc(desc)}</div>` : ''}
+      </div>
+      <div class="shell-divider"></div>
+      ${refreshNotice && state.refreshPending ? `
+        <div class="refresh-banner">
+          <span style="color:var(--cs-accent);display:flex">${svg('refresh')}</span>
+          <span class="refresh-banner-text">Refresh the home page to apply changes.</span>
+          <button type="button" class="refresh-dismiss" id="btn-dismiss-refresh">Dismiss</button>
+        </div>` : ''}
+      ${body}
+      ${footer}
+    </div>`;
+
+  const footerHtml = (primaryLabel, secondaryLabel = null) => `
+    <div class="shell-footer">
+      ${secondaryLabel ? `<button type="button" class="btn-footer secondary" id="btn-footer-sec">${esc(secondaryLabel)}</button>` : ''}
+      <button type="button" class="btn-footer primary" id="btn-footer-pri">${esc(primaryLabel)}</button>
+    </div>`;
+
+  const valueRowHtml = ({ title, summary, value, tone = 'accent', icon = null, danger = false, disabled = false, nav = true, dataAction = '', noChevron = false }) => `
+    <button type="button" class="row-item ${danger ? 'danger' : ''} ${disabled ? 'disabled-row' : ''} ${noChevron ? 'non-clickable' : ''}" ${dataAction ? `data-action="${esc(dataAction)}"` : ''}>
+      ${icon ? iconTileHtml(icon, danger ? 'danger' : tone) : ''}
+      <div class="row-labels">
+        <div class="row-title">${esc(title)}</div>
+        ${summary ? `<div class="row-summary">${esc(summary)}</div>` : ''}
+      </div>
+      ${value ? badgeHtml(value, danger ? 'danger' : (['off','none'].includes(value.toLowerCase()) ? 'neutral' : tone)) : ''}
+      ${nav && !noChevron ? svg('chevron-right', 'row-chevron') : ''}
+    </button>`;
+
+  const switchRowHtml = ({ title, summary, checked, switchId, icon = null }) => `
+    <div class="row-item" data-toggle-row="${esc(switchId)}">
+      ${icon ? iconTileHtml(icon, 'accent') : ''}
+      <div class="row-labels">
+        <div class="row-title">${esc(title)}</div>
+        ${summary ? `<div class="row-summary">${esc(summary)}</div>` : ''}
+      </div>
+      ${switchHtml(checked, switchId, title)}
+    </div>`;
+
+  const segmentedHtml = (options, selectedIdx, group) => `
+    <div class="segmented" role="radiogroup">
+      ${options.map((lbl, i) => `<button type="button" class="seg-opt ${i === selectedIdx ? 'selected' : ''}" data-seg="${esc(group)}" data-idx="${i}">${esc(lbl)}</button>`).join('')}
+    </div>`;
+
+  const controlBlockHtml = (title, value, hint, inner) => `
+    <div class="control-block">
+      <div class="control-header">
+        <div class="control-title">${esc(title)}</div>
+        ${value ? badgeHtml(value, 'accent') : ''}
+      </div>
+      ${hint ? `<div class="control-hint">${esc(hint)}</div>` : ''}
+      ${inner}
+    </div>`;
+
+  const resSummary = () => {
+    const allowed = state.filter.allowedResolutions;
+    if (!allowed.length || allowed.length === 9) return 'Any resolution';
+    const hi = Math.max(...allowed.filter(x => x > 0), 0);
+    return hi ? `up to ${hi}p` : 'Unknown only';
+  };
+  const presetLabelShort = () => ({ BEST_QUALITY: 'Best', DATA_SAVER: 'Saver', CUSTOM: 'Custom' }[state.filterPreset] || 'Balanced');
+  const sortLabelShort = () => state.sort.preset === 'CUSTOM' ? 'Custom' : (SORT_PRESETS.find(p => p.id === state.sort.preset)?.label || 'Best quality');
+  const designLabelShort = () => ({ SIMPLE: 'Simple', DETAILED: 'Detailed', COMPACT: 'Compact', CUSTOM: 'Custom' }[state.streamFormat.designPreset] || 'Detailed');
+  const healthWarningsCount = () => state.addons.filter(a => ['Slow', 'Failing'].includes(a.health)).length;
+  const addonCaps = (a) => {
+    const parts = [];
+    if (a.useCatalogs) parts.push('catalogs');
+    if (a.useOther) parts.push('other');
+    if (a.useMeta) parts.push('metadata');
+    if (a.useStreams) parts.push('streams');
+    if (a.useSubtitles) parts.push('subtitles');
+    let line = parts.length ? parts.join(' · ') : 'No capabilities enabled';
+    if (!a.useUniversalFilter) line += ' · universal off';
+    if (a.useAddonFilter) line += ' · custom filter';
+    return line;
+  };
+  const addonFilterStatus = (a) => a.useUniversalFilter && a.useAddonFilter ? 'Universal + custom'
+    : a.useUniversalFilter ? 'Universal' : a.useAddonFilter ? 'Custom only' : 'Off';
+
+  function formatPreview(preset) {
+    if (preset === 'SIMPLE') return 'Example Addon\nExample.Movie.2026.2160p.WEB-DL.HDR10.HEVC.Atmos.BENG.ENG';
+    if (preset === 'DETAILED') return 'Example Addon · 4K · WEB-DL · HDR10 · HEVC · Atmos · BENG/ENG · 1.4 GB · EN, BN subs';
+    if (preset === 'COMPACT') return 'Example Addon · 4K · HEVC · 1.4 GB · Direct';
+    const byId = Object.fromEntries(FORMAT_FIELDS.map(f => [f.id, f]));
+    const vals = state.streamFormat.fields.map(id => {
+      const f = byId[id];
+      if (!f || f.sample === '—') return null;
+      return state.streamFormat.showLabels ? `${f.label}: ${f.sample}` : f.sample;
+    }).filter(Boolean);
+    return vals.length ? vals.join(state.streamFormat.separator) : 'Example Addon';
+  }
+
+  /* =====================================================================
+     SCREEN RENDERERS
+     ===================================================================== */
+  function renderMain() {
+    const enabledAddons = state.addons.filter(a => a.enabled).length;
+    const visibleRows = state.rows.filter(r => r.enabled).length;
+    const warnings = healthWarningsCount();
+    const diag = state.diagnostics;
+    const detailLine = `Filter: ${presetLabelShort()} (${resSummary()})${diag ? ` · Last lookup kept ${diag.keptAfterFilters} (hid ${Math.max(0, diag.playableCandidates - diag.keptAfterFilters)})` : ''}`;
+
+    const hero = `
+      <div class="hero-card ${warnings > 0 ? 'warn' : ''}">
+        <div class="hero-top">
+          <div style="flex:1;min-width:0">
+            <div class="hero-title">${enabledAddons} enabled addons · ${visibleRows} rows visible</div>
+            <div class="hero-detail">${esc(detailLine)}</div>
+          </div>
+          ${warnings > 0 ? badgeHtml(`${warnings} alert`, 'warning') : ''}
+        </div>
+        ${warnings > 0 ? `<button type="button" class="hero-alert-bar" data-action="go:addons">${svg('alert')}<span>${warnings} addon(s) slow or failing · Tap to inspect</span></button>` : ''}
+        <div class="hero-pills">
+          <button type="button" class="quick-pill accent" data-action="go:profiles-quick">${svg('profile')}<span>Profile: ${esc(state.activeProfile)}</span></button>
+          <button type="button" class="quick-pill" data-action="go:addons">${svg('addons')}<span>Manage addons</span></button>
+        </div>
+      </div>`;
+
+    const items = [
+      { section: 'Sources', title: 'Addons', summary: `${state.addons.length} installed · manage availability, capabilities and priority`, value: warnings > 0 ? `${warnings} alert` : `${enabledAddons}/${state.addons.length} on`, tone: warnings > 0 ? 'warning' : (enabledAddons > 0 ? 'success' : 'neutral'), icon: 'addons', action: 'go:addons' },
+      { section: 'Sources', title: 'Homepage rows', summary: 'Choose which rows appear and arrange their order', value: `${visibleRows} visible`, tone: visibleRows > 0 ? 'accent' : 'neutral', icon: 'rows', action: 'go:rows' },
+      { section: 'Streams', title: 'Quality & Languages', summary: `Resolutions (${resSummary()}), stream limits, sorting (${sortLabelShort()}) and audio languages`, value: presetLabelShort(), tone: 'accent', icon: 'filter', action: 'go:filters' },
+      { section: 'Streams', title: 'Link design', summary: 'Choose Simple, Detailed, Compact or Custom layout', value: designLabelShort(), tone: 'accent', icon: 'caption', action: 'go:design' },
+      { section: 'Streams', title: 'Profiles', summary: 'Save and switch filters, sorting, link design and subtitle preferences', value: state.activeProfile, tone: 'success', icon: 'profile', action: 'go:profiles' },
+      { section: 'Behavior', title: 'Behavior', summary: `Subtitles (${state.fetchSubtitles ? 'on' : 'off'}), request timeout and homepage titles`, value: `${state.timeoutSec}s`, tone: 'accent', icon: 'bolt', action: 'go:behavior' },
+      { section: 'Data', title: 'Backup and restore', summary: 'Export or restore your configuration and automatic snapshots', value: `${state.snapshots} saved`, tone: 'neutral', icon: 'backup', action: 'go:backup' },
+      { section: 'Data', title: 'Diagnostics', summary: 'Inspect recent source responses and filtered-link counts', value: diag ? `${diag.durationMs} ms` : 'Idle', tone: diag ? 'success' : 'neutral', icon: 'diagnostics', action: 'go:diagnostics' },
+      { section: 'Data', title: 'Danger zone', summary: 'Destructive actions, separate from backup and restore', value: null, danger: true, icon: 'trash', action: 'go:danger' },
+    ];
+
+    const q = state.search.trim().toLowerCase();
+    const filtered = items.filter(it => {
+      if (q) return (it.title + ' ' + it.summary + ' ' + it.section).toLowerCase().includes(q);
+      return state.mainCategory === 'All' || it.section === state.mainCategory;
+    });
+
+    let sectionsHtml = '';
+    if (!q && state.mainCategory === 'All') sectionsHtml += hero;
+    if (!filtered.length) {
+      sectionsHtml += `<div class="empty-card"><div class="empty-title">No matching settings</div><div class="empty-sub">Try a different keyword or clear the search.</div></div>`;
+    } else {
+      let cur = null;
+      filtered.forEach((it, idx) => {
+        if (it.section !== cur) {
+          if (cur !== null) sectionsHtml += `</div>`;
+          cur = it.section;
+          sectionsHtml += `<div class="section-label ${sectionsHtml === '' ? 'first' : ''}">${esc(cur)}</div><div class="settings-card">`;
+        } else {
+          sectionsHtml += `<div class="card-divider"></div>`;
+        }
+        sectionsHtml += valueRowHtml({ title: it.title, summary: it.summary, value: it.value, tone: it.tone, icon: it.icon, danger: it.danger, dataAction: it.action });
+        if (idx === filtered.length - 1) sectionsHtml += `</div>`;
+      });
+    }
+
+    const cats = ['All', 'Sources', 'Streams', 'Behavior', 'Data'];
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  CONTROL CENTER',
+      badge: state.activeProfile,
+      title: 'Addension',
+      desc: 'Search or jump by category. Changes save automatically.',
+      back: false,
+      help: true,
+      refreshNotice: true,
+      body: `
+        <div class="search-row">
+          <div class="search-bar">
+            ${svg('search')}
+            <input class="search-input" id="main-search" type="text" placeholder="Search settings" value="${esc(state.search)}" />
+            ${state.search ? `<button type="button" class="icon-btn ghost" id="main-search-clear" aria-label="Clear search">${svg('close')}</button>` : ''}
+          </div>
+        </div>
+        ${!q ? `<div class="chip-strip">${cats.map(c => `<button type="button" class="cat-chip ${state.mainCategory === c ? 'active' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>` : ''}
+        <div class="scroll-body">${sectionsHtml}</div>`,
+      footer: footerHtml('Close'),
+    });
+  }
+
+  function renderAddons() {
+    const enabledCount = state.addons.filter(a => a.enabled).length;
+    const q = state.search.trim().toLowerCase();
+    const visible = state.addons.filter(a => {
+      if (state.addonFilterTab === 'Enabled' && !a.enabled) return false;
+      if (state.addonFilterTab === 'Alerts' && !['Slow', 'Failing'].includes(a.health)) return false;
+      return !q || (a.name + ' ' + a.health + ' ' + addonCaps(a)).toLowerCase().includes(q);
+    });
+    const showGrip = !q && state.addonFilterTab === 'All';
+
+    let bodyList = '';
+    if (!state.addons.length) {
+      bodyList = `<div class="empty-card">${iconTileHtml('addons', 'accent', true)}<div class="empty-title">No addons installed yet</div><div class="empty-sub">Tap Add addon below to paste a Stremio manifest URL.</div></div>`;
+    } else if (!visible.length) {
+      bodyList = `<div class="empty-card"><div class="empty-title">No matching addons</div><div class="empty-sub">Try clearing the filter or search query.</div></div>`;
+    } else {
+      bodyList = visible.map((a, idx) => {
+        const tone = a.health === 'OK' ? 'success' : a.health === 'Slow' ? 'warning' : a.health === 'Failing' ? 'danger' : 'neutral';
+        const badgeText = a.elapsedMs != null && ['OK','Slow'].includes(a.health) ? `${a.health} · ${a.elapsedMs}ms` : a.health;
+        return `
+          <div class="item-card addon-card ${state.selectedRowTouch === a.id ? 'selected-touch' : ''}" draggable="${showGrip}" data-drag-kind="addon" data-drag-id="${esc(a.id)}" data-longpress="addon:${esc(a.id)}">
+            ${showGrip ? `<div class="grip-handle" title="Drag to reorder">${svg('grip')}</div>` : `<div style="width:6px"></div>`}
+            <div class="item-body" data-open-addon="${esc(a.id)}">
+              <div class="item-title-row">
+                <div class="item-title lg">${esc(a.name)}</div>
+                ${badgeHtml(badgeText, tone)}
+              </div>
+              <div class="item-sub">${esc(addonCaps(a))}<span class="row-quick-hint"> · Hold for menu</span></div>
+            </div>
+            ${switchHtml(a.enabled, `addon-en:${a.id}`, `${a.name} enabled`)}
+          </div>`;
+      }).join('');
+    }
+
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  SOURCES',
+      badge: state.addons.length ? `${enabledCount}/${state.addons.length} active` : '0 sources',
+      title: 'Addons',
+      desc: 'Drag the grip to set priority. Tap an addon to configure capabilities, timeouts, and filters.',
+      refreshNotice: true,
+      body: `
+        <div class="search-row">
+          <div class="search-bar">
+            ${svg('search')}
+            <input class="search-input" id="addon-search" type="text" placeholder="Search addons" value="${esc(state.search)}" />
+            ${state.search ? `<button type="button" class="icon-btn ghost" id="addon-search-clear">${svg('close')}</button>` : ''}
+          </div>
+        </div>
+        ${state.addons.length >= 2 ? `<div class="chip-strip">${['All','Enabled','Alerts'].map(c => `<button type="button" class="cat-chip ${state.addonFilterTab === c ? 'active' : ''}" data-addon-tab="${c}">${c}</button>`).join('')}</div>` : ''}
+        <div class="scroll-body">${bodyList}</div>`,
+      footer: footerHtml('Add addon', 'Test all'),
+    });
+  }
+
+  function renderAddonDetail() {
+    const a = state.addons.find(x => x.id === state.selectedAddonId) || state.addons[0];
+    if (!a) { navigate('addons', false); return renderAddons(); }
+    const tone = a.health === 'OK' ? 'success' : a.health === 'Slow' ? 'warning' : a.health === 'Failing' ? 'danger' : 'neutral';
+    const timeoutIdx = [null, 10, 30, 60].indexOf(a.timeoutSec);
+    const host = a.url.replace(/^https?:\/\//, '').split('/')[0];
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  ADDON',
+      badge: a.health,
+      badgeTone: tone,
+      title: a.name,
+      desc: 'Configure capabilities, timeouts, limits, and stream filtering for this addon.',
+      refreshNotice: true,
+      body: `<div class="scroll-body">
+        <div class="section-label first">Status &amp; capabilities</div>
+        <div class="settings-card">
+          ${switchRowHtml({ title: 'Addon enabled', summary: 'Keep this addon saved; change only whether it is used', checked: a.enabled, switchId: 'ad:enabled', icon: 'addons' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Catalogs and search', summary: 'Use this addon for homepage catalogs and search', checked: a.useCatalogs, switchId: 'ad:useCatalogs' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Separate search rows', summary: "Include this addon's catalogs in its own search section", checked: a.useOther, switchId: 'ad:useOther' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Metadata', summary: 'Use this addon for titles, details and episode lists', checked: a.useMeta, switchId: 'ad:useMeta' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Streams', summary: 'Use this addon to find playable links', checked: a.useStreams, switchId: 'ad:useStreams' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Subtitles', summary: 'Use this addon to find subtitles', checked: a.useSubtitles, switchId: 'ad:useSubtitles' })}
+        </div>
+
+        <div class="section-label">Limits &amp; filtering</div>
+        <div class="settings-card">
+          ${controlBlockHtml('Request timeout', a.timeoutSec ? `${a.timeoutSec}s` : `Global (${state.timeoutSec}s)`, 'Override the global request timeout for this addon.', segmentedHtml(['Global','10s','30s','60s'], timeoutIdx, 'ad:timeout'))}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Maximum links from this addon', summary: '0 means no per-addon limit', value: a.maxLinks ? String(a.maxLinks) : 'off', icon: 'bolt', dataAction: 'ad:maxLinks' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Use universal filter', summary: a.useUniversalFilter ? 'ON — using global Quality & Languages rules. Turn off to show addon-specific filters.' : 'OFF — configure addon-specific Quality & Languages rules below.', checked: a.useUniversalFilter, switchId: 'ad:useUniversalFilter', icon: 'filter' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Addon filters', summary: `Customize Quality & Languages rules specifically for ${a.name}`, value: addonFilterStatus(a), icon: 'filter', dataAction: 'go:filters' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Catalog filters', summary: 'Set universal or catalog-specific Quality & Languages rules for each catalog in this addon', value: 'All universal', tone: 'neutral', icon: 'filter', dataAction: 'go:filters' })}
+        </div>
+
+        <div class="section-label">Order &amp; catalogs</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Home catalogs to show', summary: 'Select the catalog rows this addon contributes to the home page.', value: '2 visible', icon: 'rows', dataAction: 'go:rows' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Move up (higher source priority)', summary: 'Give this addon higher priority for matching results', icon: 'arrow-up', dataAction: 'ad:up' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Move down (lower source priority)', summary: 'Give this addon lower priority for matching results', icon: 'arrow-down', dataAction: 'ad:down' })}
+        </div>
+
+        <div class="section-label">Details &amp; testing</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Manifest URL', summary: 'Hidden by default because it may contain private keys', value: `••••${host}`, tone: 'neutral', icon: 'link', dataAction: 'ad:url' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Rename addon', summary: 'Set the display name for this addon', value: a.name, icon: 'edit', dataAction: 'ad:rename' })}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderRows() {
+    const visibleCount = state.rows.filter(r => r.enabled).length;
+    const q = state.search.trim().toLowerCase();
+    const filtered = state.rows.filter(r => !q || (r.title + ' ' + r.source).toLowerCase().includes(q));
+    const showGrip = state.rowsMode === 'all' && !q;
+
+    let rowsHtml = '';
+    if (!state.rows.length) {
+      rowsHtml = `<div class="empty-card">${iconTileHtml('rows', 'accent', true)}<div class="empty-title">No homepage rows available yet</div><div class="empty-sub">Add a Stremio addon or tap + above to import a row from another installed extension.</div></div>`;
+    } else if (state.rowsMode === 'all') {
+      rowsHtml = filtered.map((r) => {
+        const slot = state.rows.indexOf(r) + 1;
+        return `
+          <div class="item-card" draggable="${showGrip}" data-drag-kind="row" data-drag-id="${esc(r.key)}" data-longpress="row:${esc(r.key)}">
+            ${showGrip ? `<div class="grip-handle">${svg('grip')}</div>` : ''}
+            <input type="number" class="slot-input" min="1" max="${state.rows.length}" value="${slot}" data-slot="${esc(r.key)}" aria-label="Global position of ${esc(r.title)}" />
+            <div class="item-body" data-action="toast:Opened row options for ${esc(r.title)}">
+              <div class="item-title">${esc(r.title)}</div>
+              <div class="item-sub">${esc(r.ext ? `${r.source} · Extension row` : `From ${r.source}`)}</div>
+            </div>
+            ${r.ext ? `<button type="button" class="icon-btn md" style="margin-right:6px" data-action="toast:Manage imported row" aria-label="Manage">${svg('edit', '', 2)}</button>` : ''}
+            ${switchHtml(r.enabled, `row-en:${r.key}`, `Show ${r.title}`)}
+          </div>`;
+      }).join('');
+    } else {
+      const groups = {};
+      filtered.forEach(r => { (groups[r.source] = groups[r.source] || []).push(r); });
+      rowsHtml = Object.entries(groups).map(([src, list]) => {
+        const collapsed = state.collapsedSources.has(src);
+        return `
+          <div class="source-header">
+            <button type="button" class="source-toggle" data-toggle-src="${esc(src)}">${collapsed ? '▸' : '▾'}  ${esc(src)}</button>
+            ${badgeHtml(String(list.length), 'neutral')}
+            <button type="button" class="mini-btn" data-src-vis="${esc(src)}:0">Hide</button>
+            <button type="button" class="mini-btn show" data-src-vis="${esc(src)}:1">Show</button>
+          </div>
+          ${collapsed ? '' : list.map(r => {
+            const slot = state.rows.indexOf(r) + 1;
+            return `
+              <div class="item-card">
+                <input type="number" class="slot-input" min="1" max="${state.rows.length}" value="${slot}" data-slot="${esc(r.key)}" />
+                <div class="item-body"><div class="item-title">${esc(r.title)}</div><div class="item-sub">${esc(r.ext ? `${r.source} · Extension row` : `From ${r.source}`)}</div></div>
+                ${switchHtml(r.enabled, `row-en:${r.key}`, `Show ${r.title}`)}
+              </div>`;
+          }).join('')}`;
+      }).join('');
+    }
+
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  SOURCES',
+      badge: state.rows.length ? `${visibleCount}/${state.rows.length} visible` : '0 rows',
+      title: 'Homepage rows',
+      desc: "Every row shares one global order. Drag the grip or edit a slot number to move rows; Stremio addon priority follows each addon's first row.",
+      refreshNotice: true,
+      body: `
+        <div class="search-row">
+          <div class="search-bar">
+            ${svg('search')}
+            <input class="search-input" id="rows-search" type="text" placeholder="Search homepage rows" value="${esc(state.search)}" />
+            ${state.search ? `<button type="button" class="icon-btn ghost" id="rows-search-clear">${svg('close')}</button>` : ''}
+          </div>
+          <button type="button" class="add-ext-btn" data-action="toast:Import rows from installed extensions">${svg('plus')}<span>Add</span></button>
+        </div>
+        <div class="scroll-body">
+          <div class="section-label first">Global order · all sources</div>
+          ${segmentedHtml(['All rows', 'By source'], state.rowsMode === 'source' ? 1 : 0, 'rows:mode')}
+          <div style="height:8px"></div>
+          ${rowsHtml}
+          <div class="section-label">More actions</div>
+          <div class="settings-card">
+            ${valueRowHtml({ title: 'Reset row order', summary: 'Return to the default addon/source order. Visibility and custom row names are unchanged.', value: 'Reset', tone: 'warning', dataAction: 'rows:reset' })}
+            <div class="card-divider"></div>
+            ${valueRowHtml({ title: 'Unhide all Stremio homepage rows', summary: 'Make every Stremio catalog row visible again.', value: 'Restore', tone: 'accent', dataAction: 'rows:unhide' })}
+          </div>
+        </div>`,
+      footer: footerHtml('Done'),
+    });
+  }
+
+  function renderFilters() {
+    const f = state.filter;
+    const presetIdx = ['BALANCED', 'BEST_QUALITY', 'DATA_SAVER', 'CUSTOM'].indexOf(state.filterPreset);
+    const tabs = [
+      { idx: 0, label: 'Resolutions\n& Limits', icon: 'rows' },
+      { idx: 1, label: 'Playback\n& Order', icon: 'play' },
+      { idx: 2, label: 'Audio\nLanguages', icon: 'caption' },
+    ];
+    let tabBody = '';
+    if (state.qlTab === 0) {
+      const pct = state.diagnostics ? 100 : 0;
+      tabBody = `
+        <div class="section-label first">Quick preset</div>
+        <div class="settings-card">
+          ${controlBlockHtml('Quick preset', ['Balanced','Best quality','Data saver','Custom'][presetIdx >= 0 ? presetIdx : 0], 'Applies balanced defaults for both filtering and sorting.', segmentedHtml(['Balanced','Best quality','Data saver','Custom'], presetIdx >= 0 ? presetIdx : 0, 'ql:preset'))}
+        </div>
+        <div class="impact-card">
+          <div class="impact-title">${state.diagnostics ? `Last lookup: ${state.diagnostics.keptAfterFilters} of ${state.diagnostics.playableCandidates} links kept` : 'No playable links were found in the last lookup.'}</div>
+          <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+          <div class="impact-detail">${state.diagnostics ? 'All playable candidates match your active filter rules.' : 'Play a movie or episode to preview live filter impact.'}</div>
+        </div>
+        <div class="section-label">Allowed resolutions</div>
+        <div class="settings-card"><div class="control-block">
+          <div class="control-header"><div class="control-title">Video quality</div>${badgeHtml(f.allowedResolutions.length === 9 ? 'All Qualities' : `${f.allowedResolutions.length} selected`, 'accent')}</div>
+          <div class="res-grid">
+            ${RES_OPTIONS.map(r => {
+              const on = f.allowedResolutions.includes(r.res);
+              return `<button type="button" class="res-card ${on ? 'active' : ''}" data-res="${r.res}">
+                <div class="res-card-top"><span class="res-badge">${esc(r.badge)}</span>${on ? `<span style="color:var(--cs-accent);width:14px;height:14px;display:flex">${svg('check')}</span>` : ''}</div>
+                <div class="res-sub">${esc(r.sub)}</div>
+              </button>`;
+            }).join('')}
+          </div>
+        </div></div>
+        <div class="section-label">Size &amp; result limits</div>
+        <div class="settings-card">
+          ${controlBlockHtml('Minimum size', f.minSizeMb ? `${f.minSizeMb} MB` : 'No Min', null, `<div class="chip-grid cols-3">${[[0,'No Min'],[200,'200 MB'],[500,'500 MB'],[1024,'1 GB'],[2048,'2 GB'],[5120,'5 GB']].map(([v,l]) => `<button type="button" class="choice-chip ${f.minSizeMb===v?'selected':''}" data-minsz="${v}">${l}</button>`).join('')}</div>`)}
+          <div class="card-divider"></div>
+          ${controlBlockHtml('Maximum size', f.maxSizeGb ? `${f.maxSizeGb} GB` : 'Unlimited', null, `<div class="chip-grid cols-4">${[[0,'Unlimited'],[2,'2 GB'],[5,'5 GB'],[10,'10 GB'],[20,'20 GB'],[40,'40 GB'],[80,'80 GB']].map(([v,l]) => `<button type="button" class="choice-chip ${f.maxSizeGb===v?'selected':''}" data-maxsz="${v}">${l}</button>`).join('')}</div>`)}
+          <div class="card-divider"></div>
+          ${controlBlockHtml('Maximum results per addon', f.maxPerAddon ? String(f.maxPerAddon) : 'All', null, `<div class="chip-grid cols-5">${[[0,'All'],[1,'1'],[2,'2'],[3,'3'],[5,'5']].map(([v,l]) => `<button type="button" class="choice-chip ${f.maxPerAddon===v?'selected':''}" data-maxaddon="${v}">${l}</button>`).join('')}</div>`)}
+        </div>`;
+    } else if (state.qlTab === 1) {
+      tabBody = `
+        <div class="section-label first">Stream filtering</div>
+        <div class="settings-card">
+          ${switchRowHtml({ title: 'Hide CAM / TS / Screener', summary: 'Filter low-quality cinema recordings', checked: f.hideCam, switchId: 'f:hideCam' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Hide magnets / torrents', summary: 'Show direct HTTP links only', checked: f.hideMagnets, switchId: 'f:hideMagnets' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Hide uncached debrid', summary: 'Require instant-cached debrid streams', checked: f.hideUncachedDebrid, switchId: 'f:hideUncached' })}
+          <div class="card-divider"></div>
+          ${controlBlockHtml('HEVC / x265', ['Any','Hide','Only'][f.hevcMode], null, segmentedHtml(['Any','Hide','Only'], f.hevcMode, 'f:hevc'))}
+          <div class="card-divider"></div>
+          ${controlBlockHtml('HDR / Dolby Vision', ['Any','Hide','Only'][f.hdrMode], null, segmentedHtml(['Any','Hide','Only'], f.hdrMode, 'f:hdr'))}
+        </div>
+        <div class="section-label">Sorting</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Sorting & ranking', summary: 'Choose presets, tie-breakers, or rank rules manually', value: sortLabelShort(), icon: 'sort', dataAction: 'go:sorting' })}
+        </div>`;
+    } else {
+      tabBody = `
+        <div class="section-label first">Audio languages</div>
+        <div class="settings-card">
+          <div class="control-block">
+            <div class="control-header"><div class="control-title">Required languages</div>${badgeHtml(f.requireLanguages.length ? `${f.requireLanguages.length} selected` : 'Any', 'accent')}</div>
+            <div class="control-hint">Tap to keep only matching audio tags.</div>
+            <div class="chip-grid cols-4" style="margin-top:10px">
+              ${LANGUAGES.map(([code, name]) => `<button type="button" class="choice-chip ${f.requireLanguages.includes(code)?'selected':''}" data-lang-req="${code}">${esc(name)}</button>`).join('')}
+            </div>
+          </div>
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Strict language check', summary: 'Hide links with unknown audio language tags', checked: f.strictLanguage, switchId: 'f:strictLang' })}
+        </div>
+        <div class="section-label">Language preference order</div>
+        <div class="settings-card">
+          <div class="control-block">
+            <div class="control-header"><div class="control-title">Preferred languages</div>${badgeHtml(state.sort.preferLanguages.length ? `${state.sort.preferLanguages.length} selected` : 'Off', 'accent')}</div>
+            <div class="control-hint">Preferred languages move higher without hiding others.</div>
+            <div class="chip-grid cols-4" style="margin-top:10px">
+              ${LANGUAGES.slice(0, 12).map(([code, name]) => `<button type="button" class="choice-chip ${state.sort.preferLanguages.includes(code)?'selected':''}" data-lang-pref="${code}">${esc(name)}</button>`).join('')}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    const resBadge = f.allowedResolutions.length === 9 ? 'All Qualities' : f.allowedResolutions.length === 1 ? `${RES_OPTIONS.find(r=>r.res===f.allowedResolutions[0])?.chipLabel || '1'} only` : `${f.allowedResolutions.length} qualities`;
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  STREAMS',
+      badge: resBadge,
+      title: 'Quality & Languages',
+      desc: 'Filter video resolutions, stream limits, and playback preferences for this profile.',
+      body: `
+        <div class="ql-tabs">
+          ${tabs.map(t => `<button type="button" class="ql-tab ${state.qlTab === t.idx ? 'active' : ''}" data-ql-tab="${t.idx}">${svg(t.icon)}<span>${esc(t.label).replace('\n','<br>')}</span></button>`).join('')}
+        </div>
+        <div class="scroll-body">${tabBody}</div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderSorting() {
+    const isCustom = state.sort.preset === 'CUSTOM';
+    const presetIdx = Math.max(0, SORT_PRESETS.findIndex(p => p.id === state.sort.preset));
+    const orderSummary = state.sort.customOrder.map(c => SORT_CRITERIA[c.id]?.title || c.id).join(' → ');
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  STREAMS',
+      badge: isCustom ? 'Custom' : sortLabelShort(),
+      title: 'Sorting',
+      desc: 'Choose which links appear first. Preferences break ties within the main order.',
+      body: `<div class="scroll-body">
+        <div class="section-label first">Order</div>
+        <div class="settings-card">
+          ${controlBlockHtml('Ordering mode', isCustom ? 'Custom' : 'Preset', 'Preset is simpler. Custom lets you rank each comparison rule.', segmentedHtml(['Preset','Custom'], isCustom ? 1 : 0, 'sort:mode'))}
+          <div class="card-divider"></div>
+          ${isCustom
+            ? valueRowHtml({ title: 'Custom priority', summary: orderSummary, value: `${state.sort.customOrder.length} rules`, dataAction: 'go:custom-sort' })
+            : controlBlockHtml('Sort preset', SORT_PRESETS[presetIdx].label, 'Choose a predefined ranking.', `<div class="chip-grid cols-2">${SORT_PRESETS.map((p,i) => `<button type="button" class="choice-chip ${i===presetIdx?'selected':''}" data-sort-preset="${p.id}">${esc(p.label)}</button>`).join('')}</div>`)}
+        </div>
+        <div class="section-label">Preferences</div>
+        <div class="settings-card">
+          ${switchRowHtml({ title: 'Cached debrid links first', summary: 'Prefer links already cached by a debrid service', checked: state.sort.cachedFirst, switchId: 'sort:cached' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Prefer keywords', summary: 'Matching release names move higher', value: state.sort.preferKeywords.length ? `${state.sort.preferKeywords.length} terms` : 'Off', dataAction: 'toast:Keyword editor dialog' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Preferred languages', summary: 'Earlier languages have higher priority', value: state.sort.preferLanguages.length ? `${state.sort.preferLanguages.length} selected` : 'Off', dataAction: 'go:filters' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Preferred video codecs', summary: 'Rank codecs such as AV1, HEVC and AVC', value: state.sort.preferCodecs.length ? `${state.sort.preferCodecs.length} selected` : 'Off', dataAction: 'toast:Codec priority picker' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Preferred audio formats', summary: 'Rank Atmos, TrueHD, DTS-HD, DD+ and AAC', value: state.sort.preferAudio.length ? `${state.sort.preferAudio.length} selected` : 'Off', dataAction: 'toast:Audio format picker' })}
+        </div>
+        <div class="section-label">CloudStream</div>
+        <div class="settings-card">
+          ${switchRowHtml({ title: "Use Addension's order over CloudStream's", summary: "Let Addension rank across resolutions instead of CloudStream's quality profile", checked: state.sort.overrideAppQuality, switchId: 'sort:override' })}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderCustomSort() {
+    const dirLabel = (id, desc) => id === 'addon' ? (desc ? 'Later first' : 'Earlier first') : (desc ? 'High first' : 'Low first');
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  STREAMS',
+      badge: `${state.sort.customOrder.length} rules`,
+      title: 'Custom sort order',
+      desc: 'Drag the grip or tap arrows to rank criteria. Tap the pill to reverse direction.',
+      body: `<div class="scroll-body">
+        ${state.sort.customOrder.map((c, idx) => {
+          const def = SORT_CRITERIA[c.id];
+          return `
+            <div class="item-card" draggable="true" data-drag-kind="sort" data-drag-id="${c.id}">
+              <div class="grip-handle">${svg('grip')}</div>
+              <div class="item-body">
+                <div class="item-title">${idx + 1}. ${esc(def.title)}</div>
+                <div class="item-sub">${esc(def.desc)}</div>
+              </div>
+              <button type="button" class="badge accent clickable" style="margin-right:6px" data-dir="${c.id}">${dirLabel(c.id, c.desc)}</button>
+              <button type="button" class="icon-btn sm" style="margin-right:4px" data-sort-move="${c.id}:-1" aria-label="Move up">${svg('arrow-up')}</button>
+              <button type="button" class="icon-btn sm" data-sort-move="${c.id}:1" aria-label="Move down">${svg('arrow-down')}</button>
+            </div>`;
+        }).join('')}
+      </div>`,
+      footer: footerHtml('Save order', 'Cancel'),
+    });
+  }
+
+  function renderDesign() {
+    const sel = state.streamFormat.designPreset;
+    const choices = [
+      ['SIMPLE', 'Simple', 'Addon name and original release text'],
+      ['DETAILED', 'Detailed', 'Quality, source, HDR, codec, audio and more'],
+      ['COMPACT', 'Compact', 'A short summary: addon, quality, codec, size and cache'],
+      ['CUSTOM', 'Custom', 'Choose fields, order, labels and separator'],
+    ];
+    const sepIdx = Math.max(0, SEPARATORS.findIndex(s => s.value === state.streamFormat.separator));
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  STREAMS',
+      badge: designLabelShort(),
+      title: 'Link design',
+      desc: 'Choose how each stream appears in the link list. Preview uses an example release.',
+      body: `<div class="scroll-body">
+        ${choices.map(([id, title, sub]) => `
+          <button type="button" class="design-card ${sel === id ? 'active' : ''}" data-design="${id}">
+            <div class="design-card-head">
+              <div class="design-card-title">${title}</div>
+              ${sel === id ? badgeHtml('Active', 'success') : ''}
+            </div>
+            <div class="design-card-sub">${sub}</div>
+            <div class="design-preview-box">
+              <div class="design-preview-label">LIVE PREVIEW</div>
+              <div class="design-preview-text">${esc(formatPreview(id))}</div>
+            </div>
+          </button>`).join('')}
+        ${sel === 'CUSTOM' ? `
+          <div class="section-label">Customize</div>
+          <div class="settings-card">
+            ${valueRowHtml({ title: 'Information to show', summary: 'Choose the details included in each link', value: `${state.streamFormat.fields.length} fields`, dataAction: 'design:fields' })}
+            <div class="card-divider"></div>
+            ${valueRowHtml({ title: 'Field order', summary: 'Drag fields into the order they should appear', value: 'Arrange', dataAction: 'toast:Field reorder dialog' })}
+            <div class="card-divider"></div>
+            ${controlBlockHtml('Separator', SEPARATORS[sepIdx].label, 'Text placed between each detail.', `<div class="chip-grid cols-3">${SEPARATORS.map((s,i) => `<button type="button" class="choice-chip ${i===sepIdx?'selected':''}" data-sep="${i}">${esc(s.label)}</button>`).join('')}</div>`)}
+            <div class="card-divider"></div>
+            ${switchRowHtml({ title: 'Show field names', summary: 'For example, Quality: 4K instead of 4K', checked: state.streamFormat.showLabels, switchId: 'design:labels' })}
+            <div class="card-divider"></div>
+            ${valueRowHtml({ title: 'Copy design', summary: 'Copy this layout as portable JSON', value: 'Copy', dataAction: 'toast:Design JSON copied.' })}
+            <div class="card-divider"></div>
+            ${valueRowHtml({ title: 'Paste design', summary: 'Import a previously copied layout', value: 'Paste', dataAction: 'toast:Paste JSON prompt' })}
+            <div class="card-divider"></div>
+            ${valueRowHtml({ title: 'Reset custom layout', summary: 'Restore the recommended custom field set', value: 'Reset', tone: 'danger', danger: true, dataAction: 'design:reset' })}
+          </div>` : ''}
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderProfilesQuick() {
+    const names = Object.keys(state.profiles);
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  PROFILES',
+      badge: state.activeProfile,
+      title: 'Switch profile',
+      desc: 'Tap any profile to apply it instantly. Addons and homepage rows stay shared.',
+      body: `<div class="scroll-body">
+        <div class="section-label first">Quick switch</div>
+        <div class="settings-card">
+          ${names.map((n, i) => `
+            ${i > 0 ? '<div class="card-divider"></div>' : ''}
+            ${valueRowHtml({ title: n, summary: state.profiles[n].summary, value: n === state.activeProfile ? 'Active' : 'Use', tone: n === state.activeProfile ? 'success' : 'neutral', icon: 'profile', dataAction: `prof-use:${n}` })}
+          `).join('')}
+        </div>
+        <div class="section-label">More</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Manage all profiles', summary: 'Create, update, duplicate, rename, or delete saved profiles', icon: 'edit', dataAction: 'go:profiles' })}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderProfiles() {
+    const names = Object.keys(state.profiles);
+    const existing = new Set(names.map(n => n.toLowerCase()));
+    const starters = [
+      ['Home', 'All resolutions, hide CAM, best quality sort and subtitles on', 'home'],
+      ['Balanced', 'Up to 1080p, hide CAM, balanced order and subtitles on', 'rows'],
+      ['Mobile data', 'Up to 720p, max 4 GB, smallest first and subtitles off', 'bolt'],
+      ['Clean & fast', 'Hide magnets, hide uncached debrid and cached links first', 'filter'],
+    ].filter(([n]) => !existing.has(n.toLowerCase()));
+
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  PROFILES',
+      badge: state.activeProfile,
+      title: 'Profiles',
+      desc: 'Tap any profile to activate, update, duplicate, rename, or delete it. Addons and homepage rows stay shared.',
+      refreshNotice: true,
+      body: `<div class="scroll-body">
+        <div class="section-label first">Saved profiles (${names.length}/10)</div>
+        <div class="settings-card">
+          ${names.map((n, i) => `
+            ${i > 0 ? '<div class="card-divider"></div>' : ''}
+            ${valueRowHtml({ title: n, summary: state.profiles[n].summary, value: n === state.activeProfile ? 'Active' : 'Manage', tone: n === state.activeProfile ? 'success' : 'neutral', icon: 'profile', dataAction: `prof-open:${n}` })}
+          `).join('')}
+        </div>
+        <div class="section-label">Create</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Save current as new profile', summary: 'Snapshot your current filters, sorting, link design and subtitle settings', icon: 'plus', dataAction: 'prof:new' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Update active profile', summary: `Overwrite "${state.activeProfile}" with your current live settings`, value: state.activeProfile, icon: 'refresh', dataAction: 'toast:Updated active profile snapshot.' })}
+        </div>
+        ${starters.length ? `
+          <div class="section-label">Starter profiles</div>
+          <div class="settings-card">
+            ${starters.map(([n, s, ic], i) => `
+              ${i > 0 ? '<div class="card-divider"></div>' : ''}
+              ${valueRowHtml({ title: `Create ${n} starter`, summary: s, icon: ic, dataAction: `prof-starter:${n}` })}
+            `).join('')}
+          </div>` : ''}
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderProfileDetail() {
+    const name = state.selectedProfileName;
+    const p = state.profiles[name];
+    if (!p) { navigate('profiles', false); return renderProfiles(); }
+    const active = name === state.activeProfile;
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  PROFILES',
+      badge: active ? 'Active' : 'Saved',
+      badgeTone: active ? 'success' : 'neutral',
+      title: name,
+      desc: p.summary,
+      body: `<div class="scroll-body">
+        <div class="section-label first">Actions</div>
+        <div class="settings-card">
+          ${!active ? `${valueRowHtml({ title: 'Use this profile', summary: `Apply filters, sorting, link design and subtitle settings from ${name}`, value: 'Apply', tone: 'success', icon: 'check', dataAction: `prof-use:${name}` })}<div class="card-divider"></div>` : ''}
+          ${valueRowHtml({ title: 'Update with current settings', summary: `Replace ${name}'s saved snapshot with your current live configuration`, icon: 'refresh', dataAction: `toast:Updated ${name} profile.` })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Duplicate profile', summary: `Clone ${name} under a new name to customize safely`, icon: 'copy', dataAction: `prof-dup:${name}` })}
+        </div>
+        <div class="section-label">Manage</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Rename profile', summary: `Change the display name of ${name}`, value: name, tone: 'neutral', icon: 'edit', dataAction: `toast:Rename ${name} prompt` })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Delete profile', summary: 'The current live settings stay in effect (with automatic backup)', danger: true, icon: 'trash', dataAction: `prof-del:${name}` })}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderBehavior() {
+    const tIdx = [10, 30, 60].indexOf(state.timeoutSec);
+    const timeoutIdx = tIdx >= 0 ? tIdx : 3;
+    const rIdx = ['MANUAL', 'WEEKLY', 'DAILY'].indexOf(state.manifestRefreshSchedule);
+    const rtIdx = ['OFF', 'PREFIX', 'SUFFIX'].indexOf(state.rowTitleMode);
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  BEHAVIOR',
+      badge: `${state.timeoutSec}s timeout`,
+      title: 'Behavior',
+      desc: 'Subtitles, request limits and homepage titles. Changes save instantly.',
+      refreshNotice: true,
+      body: `<div class="scroll-body">
+        <div class="section-label first">Subtitles</div>
+        <div class="settings-card">
+          ${switchRowHtml({ title: 'Fetch subtitles', summary: 'Ask subtitle addons for captions', checked: state.fetchSubtitles, switchId: 'b:subs' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Languages', summary: 'Leave empty to accept every language', value: state.subtitleLanguages.length ? `${state.subtitleLanguages.length} selected` : 'All', disabled: !state.fetchSubtitles, dataAction: 'toast:Subtitle language picker' })}
+        </div>
+        <div class="section-label">Requests</div>
+        <div class="settings-card">
+          ${controlBlockHtml('Addon timeout', `${state.timeoutSec} seconds`, 'How long each addon may take to answer', segmentedHtml(['Fast','Normal','Patient','Custom'], timeoutIdx, 'b:timeout'))}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Retry a failed addon once', summary: 'Retry timeouts and failed requests once', checked: state.retryFailedAddonOnce, switchId: 'b:retry' })}
+          <div class="card-divider"></div>
+          ${switchRowHtml({ title: 'Show links as they arrive', summary: 'Send links as addons finish (reserves total-limit slots for slower addons; turn off to wait and sort all addons)', checked: state.progressiveLinks, switchId: 'b:prog' })}
+          <div class="card-divider"></div>
+          ${controlBlockHtml('Parallel addon requests', `${state.maxParallelAddonRequests} at a time`, 'Limit simultaneous stream and search requests.', `<div class="chip-grid cols-5">${[1,2,4,8,16].map(n => `<button type="button" class="choice-chip ${state.maxParallelAddonRequests===n?'selected':''}" data-par="${n}">${n}</button>`).join('')}</div>`)}
+          <div class="card-divider"></div>
+          ${controlBlockHtml('Refresh addon manifests', ['Manual','Weekly','Daily'][Math.max(0,rIdx)], 'Automatic refresh runs when CloudStream opens.', segmentedHtml(['Manual','Weekly','Daily'], Math.max(0,rIdx), 'b:refresh'))}
+        </div>
+        <div class="section-label">Homepage</div>
+        <div class="settings-card">
+          ${controlBlockHtml('Addon name in row titles', null, 'Off keeps current titles. Prefix or Suffix adds the addon name.', segmentedHtml(['Off','Prefix','Suffix'], Math.max(0,rtIdx), 'b:rowTitle'))}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderBackup() {
+    const full = state.backupFullMode;
+    const tone = full ? 'warning' : 'accent';
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  DATA',
+      badge: `${state.snapshots} snapshots`,
+      title: 'Backup and restore',
+      desc: 'Export a backup, restore a file or clipboard copy, or recover an earlier snapshot.',
+      body: `<div class="scroll-body">
+        <div class="settings-card" style="margin-bottom:8px">
+          ${controlBlockHtml('Backup contents', full ? 'Everything' : 'Preferences only', 'Choose whether private addon URLs are included in exports.', segmentedHtml(['Preferences only','Everything'], full ? 1 : 0, 'bk:mode'))}
+        </div>
+        <div class="notice-banner ${full ? 'warning' : ''}">
+          ${svg(full ? 'alert' : 'shield')}
+          <span>${full ? 'Everything includes addon URLs and cached manifests, which may contain private access keys. Share carefully.' : 'Preferences only excludes addon URLs, cached manifests, and imported homepage row references. Sources must be added again after restore.'}</span>
+        </div>
+        <div class="section-label">Export</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Save to file', summary: 'Export a TXT backup through the system file picker', value: 'Export', tone, dataAction: 'toast:Exported backup file.' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Share backup', summary: 'Open the system share sheet', value: 'Share', tone, dataAction: 'toast:Opened share sheet.' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Copy backup', summary: 'Copy the selected backup contents to the clipboard', value: 'Copy', tone, dataAction: 'toast:Backup copied to clipboard.' })}
+        </div>
+        <div class="section-label">Restore</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Restore from file', summary: 'Choose a backup TXT or older settings JSON', value: 'Open', dataAction: 'toast:Opened file picker.' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Paste backup', summary: 'Restore a copied backup or older settings JSON', value: 'Paste', dataAction: 'toast:Paste backup prompt' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Restore a previous version', summary: `${state.snapshots} automatic snapshot(s) on this device`, value: 'History', dataAction: 'toast:Snapshot history picker' })}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderDiagnostics() {
+    const d = state.diagnostics;
+    if (!d) {
+      return shellHtml({
+        eyebrow: 'ADDENSION  /  DIAGNOSTICS',
+        badge: 'Idle',
+        badgeTone: 'neutral',
+        title: 'Streaming diagnostics',
+        desc: 'Reports are kept in memory and cleared when CloudStream restarts.',
+        body: `<div class="scroll-body">
+          <div class="section-label first">Latest lookup</div>
+          <div class="settings-card">
+            ${valueRowHtml({ title: 'No completed stream lookup recorded yet', summary: 'Open a movie or episode and load its links first', value: 'Idle', tone: 'neutral', icon: 'diagnostics', noChevron: true })}
+          </div>
+          <div class="section-label">Live check</div>
+          <div class="settings-card">
+            ${valueRowHtml({ title: 'Test a title', summary: 'Query enabled stream addons directly with an IMDb ID', value: 'Run', icon: 'play', dataAction: 'go:title-test' })}
+          </div>
+        </div>`,
+        footer: footerHtml('Back'),
+      });
+    }
+    const maxEl = Math.max(...d.requests.map(r => r.elapsedMs), 1);
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  DIAGNOSTICS',
+      badge: `${d.durationMs} ms`,
+      title: 'Streaming diagnostics',
+      desc: `Latest lookup · ${d.time} · No stream URLs or access keys are stored.`,
+      body: `<div class="scroll-body">
+        <div class="metric-grid">
+          <div class="metric-tile">
+            <div class="metric-bar success"></div>
+            <div class="metric-label success">Emitted</div>
+            <div class="metric-val">${d.emittedLinks} / ${d.playableCandidates}</div>
+            <div class="metric-detail">Kept ${d.keptAfterFilters} · Hid ${d.hiddenBeforeEmission}</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-bar"></div>
+            <div class="metric-label">First link</div>
+            <div class="metric-val">${d.firstLinkMs} ms</div>
+            <div class="metric-detail">First batch: ${d.firstBatchLinks} links</div>
+          </div>
+          <div class="metric-tile ${d.durationMs > 4000 ? 'warning' : ''}">
+            <div class="metric-bar ${d.durationMs > 4000 ? 'warning' : 'neutral'}"></div>
+            <div class="metric-label ${d.durationMs > 4000 ? 'warning' : 'neutral'}">Total duration</div>
+            <div class="metric-val">${d.durationMs} ms</div>
+            <div class="metric-detail">${d.completedAddons}/${d.expectedAddons} stream addons done</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-bar neutral"></div>
+            <div class="metric-label neutral">Raw streams</div>
+            <div class="metric-val">${d.rawStreams}</div>
+            <div class="metric-detail">${d.addonSubtitles} subtitle tracks</div>
+          </div>
+        </div>
+        <div class="settings-card" style="margin-bottom:4px">
+          ${valueRowHtml({ title: 'Test a title', summary: 'Query enabled stream addons directly with an IMDb ID', value: 'Run', dataAction: 'go:title-test' })}
+        </div>
+        <div class="section-label">Pipeline timings</div>
+        <div class="settings-card">
+          ${[
+            ['First stream request completed', '312 ms'],
+            ['First playable result parsed', '315 ms'],
+            ['All stream addons completed', `${d.durationMs - 29} ms`],
+            ['All playable links emitted', `${d.durationMs} ms`],
+            ['Filtering, merging & sorting', '4 ms'],
+            ['Addon requests recorded', String(d.requests.length)],
+          ].map(([l,v],i) => `${i?'<div class="card-divider"></div>':''}<div class="timing-row"><span class="timing-label">${l}</span><span class="timing-val">${v}</span></div>`).join('')}
+        </div>
+        <div class="section-label">Addon request timings</div>
+        ${d.requests.map(r => {
+          const tone = r.status === 'TIMEOUT' ? 'danger' : r.status === 'SLOW' ? 'warning' : 'success';
+          const pct = Math.min(100, Math.round((r.elapsedMs / maxEl) * 100));
+          return `<div class="req-card">
+            <div class="item-title-row"><div class="item-title" style="flex:1">${esc(r.addonName)} · ${esc(r.resource)}</div>${badgeHtml(r.status, tone)}</div>
+            <div class="item-sub" style="padding-top:4px">${r.elapsedMs} ms total · ${r.queueWaitMs} ms queued</div>
+            <div class="progress-track" style="margin:8px 0 0"><div class="progress-fill ${tone==='danger'?'danger':tone==='warning'?'warning':''}" style="width:${pct}%"></div></div>
+          </div>`;
+        }).join('')}
+      </div>`,
+      footer: footerHtml('Back', 'Copy report'),
+    });
+  }
+
+  function renderTitleTest() {
+    const tt = state.titleTest;
+    const ok = tt.results.filter(r => !r.error && r.playableCount > 0).length;
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  DIAGNOSTICS',
+      badge: `${ok}/${tt.results.length} playable`,
+      title: 'Title test',
+      desc: `${tt.id} · ${tt.results.length} enabled addon(s) checked`,
+      body: `<div class="scroll-body">
+        ${tt.results.map(r => {
+          const tone = r.error ? 'danger' : r.playableCount > 0 ? 'success' : 'neutral';
+          return `<div class="req-card ${r.error ? 'danger' : ''}">
+            <div class="item-title-row"><div class="item-title" style="flex:1">${esc(r.addonName)}</div>${badgeHtml(`${r.elapsedMs} ms`, tone)}</div>
+            <div class="item-sub" style="padding-top:4px">${r.error ? `Request error: ${esc(r.error)}` : `${r.streamCount} stream response(s) · ${r.playableCount} playable`}</div>
+          </div>`;
+        }).join('')}
+      </div>`,
+      footer: footerHtml('Back', 'Copy report'),
+    });
+  }
+
+  function renderDanger() {
+    return shellHtml({
+      eyebrow: 'ADDENSION  /  DATA',
+      badge: 'Caution',
+      badgeTone: 'warning',
+      title: 'Danger zone',
+      desc: 'Destructive actions are kept separate from backup and restore.',
+      body: `<div class="scroll-body">
+        <div class="notice-banner danger" style="margin-bottom:8px">
+          ${svg('shield')}
+          <div>
+            <div class="notice-banner-title">Protected by automatic snapshots</div>
+            <div>Addension creates an automatic backup before any reset completes. Recover it anytime in Backup and restore.</div>
+          </div>
+        </div>
+        <div class="section-label">Narrow resets</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Reset filters and sorting', summary: 'Restore default filter and sort settings. Addons and homepage rows stay saved.', danger: true, icon: 'refresh', dataAction: 'danger:filters' })}
+          <div class="card-divider"></div>
+          ${valueRowHtml({ title: 'Reset homepage row order', summary: 'Return rows to their default order. Visibility and names are kept.', danger: true, icon: 'rows', dataAction: 'danger:rows' })}
+        </div>
+        <div class="section-label danger">Danger zone</div>
+        <div class="settings-card">
+          ${valueRowHtml({ title: 'Remove ALL addons and settings', summary: 'Clear every addon, homepage row, filter, profile, preference and custom link design.', value: 'Delete', danger: true, icon: 'trash', dataAction: 'danger:all' })}
+        </div>
+      </div>`,
+      footer: footerHtml('Back'),
+    });
+  }
+
+  function renderModal() {
+    const m = state.modal;
+    if (!m) return null;
+    if (m.type === 'confirm') {
+      return shellHtml({
+        eyebrow: 'ADDENSION  /  SETTINGS',
+        title: m.title,
+        desc: m.message,
+        body: '',
+        footer: footerHtml('Continue', 'Cancel'),
+      });
+    }
+    if (m.type === 'prompt') {
+      return shellHtml({
+        eyebrow: 'ADDENSION  /  SETTINGS',
+        title: m.title,
+        desc: m.message,
+        body: `
+          <input type="text" class="prompt-input" id="modal-input" value="${esc(m.value || '')}" placeholder="${esc(m.placeholder || '')}" />
+          ${m.error ? `<div class="validation-error">${esc(m.error)}</div>` : ''}
+          ${m.paste ? `<button type="button" class="paste-btn" id="modal-paste">Manifest link found in clipboard · Use</button>` : ''}`,
+        footer: footerHtml('Save', 'Cancel'),
+      });
+    }
+    if (m.type === 'fields') {
+      return shellHtml({
+        eyebrow: 'ADDENSION  /  STREAMS',
+        title: 'Information to display',
+        desc: 'Select the details to include. Empty values are skipped automatically.',
+        body: `
+          <div class="utility-bar">
+            ${badgeHtml(`${m.selected.size} of ${FORMAT_FIELDS.length} selected`, 'accent')}
+            <span class="spacer"></span>
+            <button type="button" class="utility-btn accent" id="fields-all">All</button>
+            <button type="button" class="utility-btn" id="fields-none">None</button>
+          </div>
+          <div class="scroll-body"><div class="settings-card">
+            ${FORMAT_FIELDS.map((f, i) => `
+              ${i ? '<div class="card-divider"></div>' : ''}
+              <label class="multi-check-row">
+                <input type="checkbox" data-field-chk="${f.id}" ${m.selected.has(f.id) ? 'checked' : ''} />
+                <span>${esc(f.label)} — ${esc(f.desc)}</span>
+              </label>`).join('')}
+          </div></div>`,
+        footer: footerHtml('Save', 'Cancel'),
+      });
+    }
+    return null;
+  }
+
+  /* =====================================================================
+     MASTER RENDER + EVENT WIRING
+     ===================================================================== */
+  function render() {
+    let html = renderModal();
+    if (!html) {
+      switch (state.screen) {
+        case 'addons': html = renderAddons(); break;
+        case 'addon-detail': html = renderAddonDetail(); break;
+        case 'rows': html = renderRows(); break;
+        case 'filters': html = renderFilters(); break;
+        case 'sorting': html = renderSorting(); break;
+        case 'custom-sort': html = renderCustomSort(); break;
+        case 'design': html = renderDesign(); break;
+        case 'profiles-quick': html = renderProfilesQuick(); break;
+        case 'profiles': html = renderProfiles(); break;
+        case 'profile-detail': html = renderProfileDetail(); break;
+        case 'behavior': html = renderBehavior(); break;
+        case 'backup': html = renderBackup(); break;
+        case 'diagnostics': html = renderDiagnostics(); break;
+        case 'title-test': html = renderTitleTest(); break;
+        case 'danger': html = renderDanger(); break;
+        default: html = renderMain();
+      }
+    }
+    mount.innerHTML = html;
+    wireEvents();
+    updateScale();
+  }
+
+  function wireEvents() {
+    const on = (sel, evt, fn) => mount.querySelectorAll(sel).forEach(el => el.addEventListener(evt, fn));
+
+    // Back / Help / Footer
+    on('#btn-back', 'click', goBack);
+    on('#btn-dismiss-refresh', 'click', () => { state.refreshPending = false; render(); });
+    on('#btn-help', 'click', () => {
+      state.modal = { type: 'confirm', title: 'Addension settings', message: 'Search for any setting or filter by section tab above. Changes save immediately. Use Profiles to switch presets quickly, Backup and restore to export settings, and Diagnostics to inspect stream lookup timings.', onOk: () => { state.modal = null; render(); } };
+      render();
+    });
+    on('#btn-footer-pri', 'click', () => {
+      if (state.modal) {
+        const m = state.modal;
+        if (m.type === 'prompt') {
+          const val = mount.querySelector('#modal-input').value.trim();
+          const err = m.validate ? m.validate(val) : null;
+          if (err) { m.value = val; m.error = err; render(); return; }
+          state.modal = null;
+          m.onOk(val);
+        } else if (m.onOk) {
+          state.modal = null;
+          m.onOk();
+        }
+        return;
+      }
+      if (state.screen === 'addons') {
+        state.modal = {
+          type: 'prompt', title: 'Add Stremio addon', message: 'Paste a manifest.json or stremio:// addon URL.',
+          placeholder: 'https://…/manifest.json', paste: true,
+          validate: (v) => v ? null : 'Enter an addon manifest URL.',
+          onOk: (url) => {
+            const id = 'addon-' + Date.now();
+            state.addons.unshift({ id, name: 'New Addon', url, enabled: true, health: 'Not checked', elapsedMs: null, useCatalogs: true, useOther: false, useMeta: true, useStreams: true, useSubtitles: true, timeoutSec: null, maxLinks: 0, useUniversalFilter: true, useAddonFilter: false });
+            state.refreshPending = true;
+            showToast('Added New Addon.');
+            render();
+          },
+        };
+        render();
+      } else if (state.screen === 'custom-sort') {
+        state.sort.preset = 'CUSTOM';
+        toastSaved();
+        goBack();
+      } else if (state.screen === 'rows') {
+        goBack();
+      } else {
+        goBack();
+      }
+    });
+    on('#btn-footer-sec', 'click', () => {
+      if (state.modal) { state.modal = null; render(); return; }
+      if (state.screen === 'addons') {
+        state.addons.forEach(a => { if (a.enabled) { a.health = 'OK'; a.elapsedMs = 180 + Math.floor(Math.random() * 420); } });
+        showToast('Checked all enabled addons.');
+        render();
+      } else if (state.screen === 'diagnostics') {
+        showToast('Diagnostics copied. The report contains no addon URLs.');
+      } else if (state.screen === 'title-test') {
+        showToast('Title test report copied. It contains no addon URLs.');
+      } else {
+        goBack();
+      }
+    });
+    on('#modal-paste', 'click', () => {
+      const inp = mount.querySelector('#modal-input');
+      if (inp) inp.value = 'https://example.invalid/manifest.json';
+    });
+
+    // Generic actions
+    on('[data-action]', 'click', (e) => {
+      const act = e.currentTarget.dataset.action;
+      if (act.startsWith('go:')) return navigate(act.slice(3));
+      if (act.startsWith('toast:')) return showToast(act.slice(6));
+      if (act.startsWith('prof-use:')) {
+        const name = act.slice(9);
+        state.activeProfile = name;
+        const p = state.profiles[name];
+        if (p) { state.fetchSubtitles = p.subs; state.sort.preset = p.preset; state.streamFormat.designPreset = p.design; }
+        showToast(`Using ${name} profile.`);
+        navigate(state.screen === 'profiles-quick' ? 'main' : 'profiles', false);
+      } else if (act.startsWith('prof-open:')) {
+        state.selectedProfileName = act.slice(10);
+        navigate('profile-detail');
+      } else if (act.startsWith('prof-starter:')) {
+        const name = act.slice(13);
+        state.profiles[name] = { summary: 'Starter preset snapshot', resMax: '1080p', preset: 'BEST_QUALITY', subs: name !== 'Mobile data', design: name === 'Mobile data' ? 'COMPACT' : 'DETAILED' };
+        state.activeProfile = name;
+        showToast(`Created and switched to ${name} profile.`);
+        render();
+      } else if (act === 'prof:new') {
+        state.modal = {
+          type: 'prompt', title: 'Save current as profile', message: 'Choose a name for this settings snapshot.',
+          validate: (v) => !v ? 'Enter a profile name.' : state.profiles[v] ? 'A profile with that name already exists.' : null,
+          onOk: (v) => { state.profiles[v] = { summary: `${resSummary()} · ${sortLabelShort()} · ${designLabelShort()}`, subs: state.fetchSubtitles, preset: state.sort.preset, design: state.streamFormat.designPreset }; state.activeProfile = v; showToast(`Saved ${v} profile.`); render(); },
+        };
+        render();
+      } else if (act.startsWith('prof-dup:')) {
+        const src = act.slice(9);
+        state.modal = {
+          type: 'prompt', title: `Duplicate ${src}`, message: 'Choose a name for the copied profile.', value: `${src} copy`,
+          validate: (v) => !v ? 'Enter a profile name.' : state.profiles[v] ? 'A profile with that name already exists.' : null,
+          onOk: (v) => { state.profiles[v] = { ...state.profiles[src] }; showToast(`Duplicated to ${v}.`); navigate('profiles', false); },
+        };
+        render();
+      } else if (act.startsWith('prof-del:')) {
+        const name = act.slice(9);
+        if (Object.keys(state.profiles).length <= 1) return showToast('Keep at least one profile.');
+        const backup = { ...state.profiles[name] };
+        delete state.profiles[name];
+        if (state.activeProfile === name) state.activeProfile = Object.keys(state.profiles)[0];
+        navigate('profiles', false);
+        showSnackbar(`${name} profile deleted`, () => { state.profiles[name] = backup; showToast(`${name} profile restored.`); render(); });
+      } else if (act === 'ad:rename') {
+        const a = state.addons.find(x => x.id === state.selectedAddonId);
+        state.modal = { type: 'prompt', title: 'Rename addon', message: 'Enter a display name for this addon.', value: a.name, onOk: (v) => { if (v) a.name = v; state.refreshPending = true; toastSaved(); render(); } };
+        render();
+      } else if (act === 'ad:maxLinks') {
+        const a = state.addons.find(x => x.id === state.selectedAddonId);
+        state.modal = { type: 'prompt', title: `Maximum links from ${a.name}`, message: 'Enter a whole number from 0 to 50,000. 0 means no per-addon limit.', value: String(a.maxLinks), onOk: (v) => { a.maxLinks = Math.max(0, parseInt(v, 10) || 0); toastSaved(); render(); } };
+        render();
+      } else if (act === 'ad:url') {
+        const a = state.addons.find(x => x.id === state.selectedAddonId);
+        state.modal = { type: 'confirm', title: 'Private manifest URL', message: a.url, onOk: () => render() };
+        render();
+      } else if (act === 'ad:up' || act === 'ad:down') {
+        const i = state.addons.findIndex(x => x.id === state.selectedAddonId);
+        const target = act === 'ad:up' ? i - 1 : i + 1;
+        if (target >= 0 && target < state.addons.length) {
+          const [it] = state.addons.splice(i, 1); state.addons.splice(target, 0, it);
+          showToast(act === 'ad:up' ? 'Addon priority increased.' : 'Addon priority decreased.');
+          navigate('addons', false);
+        } else showToast(act === 'ad:up' ? 'Already at the top.' : 'Already at the bottom.');
+      } else if (act === 'rows:reset') {
+        state.refreshPending = true; showToast('Homepage row order reset.'); render();
+      } else if (act === 'rows:unhide') {
+        state.rows.forEach(r => { r.enabled = true; }); state.refreshPending = true; toastSaved(); render();
+      } else if (act === 'design:fields') {
+        state.modal = { type: 'fields', selected: new Set(state.streamFormat.fields), onOk: () => { state.streamFormat.fields = [...state.modal.selected]; toastSaved(); render(); } };
+        render();
+      } else if (act === 'design:reset') {
+        state.streamFormat.fields = FORMAT_FIELDS.filter(f => f.id !== 'provider').map(f => f.id);
+        state.streamFormat.separator = ' · '; state.streamFormat.showLabels = false; toastSaved(); render();
+      } else if (act === 'danger:filters') {
+        state.modal = { type: 'confirm', title: 'Reset filters and sorting?', message: 'Your addons, profiles and homepage rows are kept.', onOk: () => { state.filterPreset = 'BALANCED'; state.sort.preset = 'BEST_QUALITY'; state.filter.allowedResolutions = [2160,1440,1080,720,576,480,360,240,0]; showToast('Filters and sorting reset.'); render(); } };
+        render();
+      } else if (act === 'danger:rows') {
+        state.modal = { type: 'confirm', title: 'Reset homepage row order?', message: 'Row visibility and custom names remain saved.', onOk: () => { state.refreshPending = true; showToast('Homepage row order reset.'); render(); } };
+        render();
+      } else if (act === 'danger:all') {
+        state.modal = { type: 'prompt', title: 'Confirm full reset', message: 'An automatic backup must be saved first. Type RESET to remove everything from this device.', validate: (v) => v === 'RESET' ? null : 'Type RESET exactly to continue.', onOk: () => { state = createMockState('empty'); ctrlState.value = 'empty'; showToast('Addension was reset.'); render(); } };
+        render();
+      }
+    });
+
+    // Multi-picker checkboxes
+    on('[data-field-chk]', 'change', (e) => {
+      const id = e.target.dataset.fieldChk;
+      if (e.target.checked) state.modal.selected.add(id); else state.modal.selected.delete(id);
+      render();
+    });
+    on('#fields-all', 'click', () => { FORMAT_FIELDS.forEach(f => state.modal.selected.add(f.id)); render(); });
+    on('#fields-none', 'click', () => { state.modal.selected.clear(); render(); });
+
+    // Search inputs
+    ['main-search', 'addon-search', 'rows-search'].forEach(id => {
+      const inp = mount.querySelector('#' + id);
+      if (inp) {
+        inp.addEventListener('input', (e) => {
+          const pos = e.target.selectionStart;
+          state.search = e.target.value;
+          render();
+          const again = mount.querySelector('#' + id);
+          if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+        });
+      }
+      const clr = mount.querySelector('#' + id + '-clear');
+      if (clr) clr.addEventListener('click', () => { state.search = ''; render(); });
+    });
+
+    // Category tabs
+    on('[data-cat]', 'click', (e) => { state.mainCategory = e.currentTarget.dataset.cat; render(); });
+    on('[data-addon-tab]', 'click', (e) => { state.addonFilterTab = e.currentTarget.dataset.addonTab; render(); });
+    on('[data-ql-tab]', 'click', (e) => { state.qlTab = Number(e.currentTarget.dataset.qlTab); render(); });
+    on('[data-open-addon]', 'click', (e) => { state.selectedAddonId = e.currentTarget.dataset.openAddon; navigate('addon-detail'); });
+
+    // Switches (click row or switch)
+    function toggleSwitch(id) {
+      const a = state.addons.find(x => x.id === state.selectedAddonId);
+      if (id.startsWith('addon-en:')) {
+        const target = state.addons.find(x => x.id === id.slice(9));
+        if (target) { target.enabled = !target.enabled; target.health = target.enabled ? 'OK' : 'Disabled'; state.refreshPending = true; }
+      } else if (id.startsWith('row-en:')) {
+        const target = state.rows.find(x => x.key === id.slice(7));
+        if (target) { target.enabled = !target.enabled; state.refreshPending = true; }
+      } else if (id.startsWith('ad:') && a) {
+        const k = id.slice(3);
+        a[k] = !a[k];
+        if (k === 'useUniversalFilter' && a[k]) a.useAddonFilter = false;
+      } else if (id === 'f:hideCam') state.filter.hideCam = !state.filter.hideCam;
+      else if (id === 'f:hideMagnets') state.filter.hideMagnets = !state.filter.hideMagnets;
+      else if (id === 'f:hideUncached') state.filter.hideUncachedDebrid = !state.filter.hideUncachedDebrid;
+      else if (id === 'f:strictLang') state.filter.strictLanguage = !state.filter.strictLanguage;
+      else if (id === 'sort:cached') state.sort.cachedFirst = !state.sort.cachedFirst;
+      else if (id === 'sort:override') state.sort.overrideAppQuality = !state.sort.overrideAppQuality;
+      else if (id === 'design:labels') state.streamFormat.showLabels = !state.streamFormat.showLabels;
+      else if (id === 'b:subs') state.fetchSubtitles = !state.fetchSubtitles;
+      else if (id === 'b:retry') state.retryFailedAddonOnce = !state.retryFailedAddonOnce;
+      else if (id === 'b:prog') state.progressiveLinks = !state.progressiveLinks;
+      toastSaved();
+      render();
+    }
+    on('[data-switch]', 'click', (e) => { e.stopPropagation(); toggleSwitch(e.currentTarget.dataset.switch); });
+    on('[data-toggle-row]', 'click', (e) => { if (!e.target.closest('[data-switch]')) toggleSwitch(e.currentTarget.dataset.toggleRow); });
+
+    // Segmented controls
+    on('[data-seg]', 'click', (e) => {
+      const grp = e.currentTarget.dataset.seg;
+      const idx = Number(e.currentTarget.dataset.idx);
+      if (grp === 'rows:mode') state.rowsMode = idx === 1 ? 'source' : 'all';
+      else if (grp === 'ql:preset') {
+        state.filterPreset = ['BALANCED','BEST_QUALITY','DATA_SAVER','CUSTOM'][idx];
+        if (state.filterPreset === 'DATA_SAVER') state.filter.allowedResolutions = [720,576,480,360,240,0];
+        if (state.filterPreset === 'BEST_QUALITY') state.filter.allowedResolutions = [2160,1440,1080,720,576,480,360,240,0];
+      } else if (grp === 'f:hevc') state.filter.hevcMode = idx;
+      else if (grp === 'f:hdr') state.filter.hdrMode = idx;
+      else if (grp === 'sort:mode') state.sort.preset = idx === 1 ? 'CUSTOM' : 'BEST_QUALITY';
+      else if (grp === 'bk:mode') { state.backupFullMode = idx === 1; render(); return; }
+      else if (grp === 'b:timeout') state.timeoutSec = [10,30,60,45][idx];
+      else if (grp === 'b:refresh') state.manifestRefreshSchedule = ['MANUAL','WEEKLY','DAILY'][idx];
+      else if (grp === 'b:rowTitle') { state.rowTitleMode = ['OFF','PREFIX','SUFFIX'][idx]; state.refreshPending = true; }
+      else if (grp === 'ad:timeout') { const a = state.addons.find(x => x.id === state.selectedAddonId); if (a) a.timeoutSec = [null,10,30,60][idx]; }
+      toastSaved(); render();
+    });
+
+    // Resolution & limit chips
+    on('[data-res]', 'click', (e) => {
+      const r = Number(e.currentTarget.dataset.res);
+      const arr = state.filter.allowedResolutions;
+      if (arr.includes(r)) {
+        if (arr.length <= 1) return showToast('Keep at least one resolution selected.');
+        state.filter.allowedResolutions = arr.filter(x => x !== r);
+      } else arr.push(r);
+      state.filterPreset = 'CUSTOM'; toastSaved(); render();
+    });
+    on('[data-minsz]', 'click', (e) => { state.filter.minSizeMb = Number(e.currentTarget.dataset.minsz); toastSaved(); render(); });
+    on('[data-maxsz]', 'click', (e) => { state.filter.maxSizeGb = Number(e.currentTarget.dataset.maxsz); toastSaved(); render(); });
+    on('[data-maxaddon]', 'click', (e) => { state.filter.maxPerAddon = Number(e.currentTarget.dataset.maxaddon); toastSaved(); render(); });
+    on('[data-par]', 'click', (e) => { state.maxParallelAddonRequests = Number(e.currentTarget.dataset.par); toastSaved(); render(); });
+    on('[data-lang-req]', 'click', (e) => {
+      const c = e.currentTarget.dataset.langReq;
+      const arr = state.filter.requireLanguages;
+      state.filter.requireLanguages = arr.includes(c) ? arr.filter(x => x !== c) : [...arr, c];
+      toastSaved(); render();
+    });
+    on('[data-lang-pref]', 'click', (e) => {
+      const c = e.currentTarget.dataset.langPref;
+      const arr = state.sort.preferLanguages;
+      state.sort.preferLanguages = arr.includes(c) ? arr.filter(x => x !== c) : [...arr, c];
+      toastSaved(); render();
+    });
+    on('[data-sort-preset]', 'click', (e) => { state.sort.preset = e.currentTarget.dataset.sortPreset; toastSaved(); render(); });
+    on('[data-dir]', 'click', (e) => {
+      const c = state.sort.customOrder.find(x => x.id === e.currentTarget.dataset.dir);
+      if (c) c.desc = !c.desc; render();
+    });
+    on('[data-sort-move]', 'click', (e) => {
+      const [id, deltaStr] = e.currentTarget.dataset.sortMove.split(':');
+      const i = state.sort.customOrder.findIndex(x => x.id === id);
+      const t = i + Number(deltaStr);
+      if (t >= 0 && t < state.sort.customOrder.length) {
+        const [it] = state.sort.customOrder.splice(i, 1); state.sort.customOrder.splice(t, 0, it); render();
+      }
+    });
+    on('[data-design]', 'click', (e) => {
+      const id = e.currentTarget.dataset.design;
+      state.streamFormat.designPreset = id;
+      state.streamFormat.enabled = id === 'COMPACT' || id === 'CUSTOM';
+      toastSaved(); render();
+    });
+    on('[data-sep]', 'click', (e) => { state.streamFormat.separator = SEPARATORS[Number(e.currentTarget.dataset.sep)].value; toastSaved(); render(); });
+
+    // Homepage rows grouping + slot edits
+    on('[data-toggle-src]', 'click', (e) => {
+      const src = e.currentTarget.dataset.toggleSrc;
+      if (state.collapsedSources.has(src)) state.collapsedSources.delete(src); else state.collapsedSources.add(src);
+      render();
+    });
+    on('[data-src-vis]', 'click', (e) => {
+      const [src, v] = e.currentTarget.dataset.srcVis.split(':');
+      state.rows.filter(r => r.source === src).forEach(r => r.enabled = v === '1');
+      state.refreshPending = true; toastSaved(); render();
+    });
+    on('[data-slot]', 'change', (e) => {
+      const key = e.target.dataset.slot;
+      const to = Math.max(1, Math.min(state.rows.length, parseInt(e.target.value, 10) || 1)) - 1;
+      const from = state.rows.findIndex(r => r.key === key);
+      if (from >= 0 && from !== to) {
+        const [it] = state.rows.splice(from, 1); state.rows.splice(to, 0, it);
+        state.refreshPending = true; toastSaved(); render();
+      }
+    });
+
+    // HTML5 drag reordering (Addons, Homepage rows, Custom sort order)
+    let dragged = null;
+    on('[data-drag-id]', 'dragstart', (e) => {
+      dragged = { kind: e.currentTarget.dataset.dragKind, id: e.currentTarget.dataset.dragId };
+      e.currentTarget.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    on('[data-drag-id]', 'dragend', (e) => { e.currentTarget.classList.remove('dragging'); mount.querySelectorAll('.drag-over').forEach(x => x.classList.remove('drag-over')); dragged = null; });
+    on('[data-drag-id]', 'dragover', (e) => { if (dragged && dragged.kind === e.currentTarget.dataset.dragKind) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); } });
+    on('[data-drag-id]', 'dragleave', (e) => { e.currentTarget.classList.remove('drag-over'); });
+    on('[data-drag-id]', 'drop', (e) => {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drag-over');
+      if (!dragged || dragged.kind !== e.currentTarget.dataset.dragKind || dragged.id === e.currentTarget.dataset.dragId) return;
+      const arr = dragged.kind === 'addon' ? state.addons : dragged.kind === 'row' ? state.rows : state.sort.customOrder;
+      const keyProp = dragged.kind === 'row' ? 'key' : 'id';
+      const from = arr.findIndex(x => x[keyProp] === dragged.id);
+      const to = arr.findIndex(x => x[keyProp] === e.currentTarget.dataset.dragId);
+      if (from >= 0 && to >= 0) {
+        const [it] = arr.splice(from, 1); arr.splice(to, 0, it);
+        toastSaved(); render();
+      }
+    });
+
+    // Touch long-press / right-click context menu fallback
+    on('[data-longpress]', 'contextmenu', (e) => {
+      e.preventDefault();
+      openLongPressMenu(e.currentTarget.dataset.longpress);
+    });
+    on('[data-longpress]', 'pointerdown', (e) => {
+      const targetKey = e.currentTarget.dataset.longpress;
+      if (e.pointerType !== 'touch') return;
+      const timer = setTimeout(() => {
+        state.selectedRowTouch = targetKey.split(':')[1];
+        openLongPressMenu(targetKey);
+      }, 520);
+      const cancel = () => clearTimeout(timer);
+      e.currentTarget.addEventListener('pointerup', cancel, { once: true });
+      e.currentTarget.addEventListener('pointermove', cancel, { once: true });
+      e.currentTarget.addEventListener('pointercancel', cancel, { once: true });
+    });
+  }
+
+  function openLongPressMenu(spec) {
+    const [kind, id] = spec.split(':');
+    if (kind === 'addon') {
+      const a = state.addons.find(x => x.id === id);
+      if (!a) return;
+      showContextMenu(a.name, [
+        { label: 'Open settings', run: () => { state.selectedAddonId = id; navigate('addon-detail'); } },
+        { label: a.enabled ? 'Disable addon' : 'Enable addon', run: () => { a.enabled = !a.enabled; a.health = a.enabled ? 'OK' : 'Disabled'; toastSaved(); render(); } },
+        { label: 'Test connection', run: () => { a.health = 'OK'; a.elapsedMs = 248; showToast(`${a.name}: OK · 248ms`); render(); } },
+        { label: 'Remove addon', danger: true, run: () => {
+          const idx = state.addons.indexOf(a);
+          state.addons.splice(idx, 1);
+          render();
+          showSnackbar(`${a.name} removed`, () => { state.addons.splice(idx, 0, a); render(); });
+        } },
+      ]);
+    } else if (kind === 'row') {
+      const r = state.rows.find(x => x.key === id);
+      if (!r) return;
+      showContextMenu(r.title, [
+        { label: r.enabled ? 'Hide row' : 'Show row', run: () => { r.enabled = !r.enabled; state.refreshPending = true; toastSaved(); render(); } },
+        { label: 'Move to top (#1)', run: () => { const i = state.rows.indexOf(r); state.rows.splice(i, 1); state.rows.unshift(r); state.refreshPending = true; toastSaved(); render(); } },
+        { label: 'Move to bottom', run: () => { const i = state.rows.indexOf(r); state.rows.splice(i, 1); state.rows.push(r); state.refreshPending = true; toastSaved(); render(); } },
+      ]);
+    }
+  }
+
+  /* =====================================================================
+     PROPORTIONAL AUTO-SCALING (Fit / 100% / 90% / 80%)
+     ===================================================================== */
+  let sizeMode = 'fit';
+  const viewport = document.getElementById('scale-viewport');
+  const content = document.getElementById('scale-content');
+  const hostChrome = document.getElementById('host-chrome');
+  const dialogHost = document.getElementById('dialog-host');
+
+  function updateScale() {
+    content.style.transform = 'none';
+    const rawW = content.offsetWidth || 584;
+    const rawH = content.offsetHeight || 640;
+    const availW = Math.max(240, window.innerWidth - 24);
+    const scale = sizeMode === 'fit' ? Math.min(1, availW / rawW) : Number(sizeMode);
+    content.style.transform = `scale(${scale.toFixed(4)})`;
+    viewport.style.width = `${Math.ceil(rawW * scale)}px`;
+    viewport.style.height = `${Math.ceil(rawH * scale)}px`;
+  }
+
+  /* =====================================================================
+     OUTER PREVIEW CONTROLS WIRING
+     ===================================================================== */
+  ctrlScreen.addEventListener('change', (e) => navigate(e.target.value));
+  ctrlState.addEventListener('change', (e) => {
+    const prevScreen = state.screen;
+    state = createMockState(e.target.value);
+    if (e.target.value === 'idle') state.screen = 'diagnostics';
+    else state.screen = prevScreen;
+    ctrlScreen.value = state.screen;
+    render();
+  });
+
+  document.querySelectorAll('[data-theme]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-theme]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      applyTheme(btn.dataset.theme);
+    });
+  });
+
+  document.querySelectorAll('[data-bg]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-bg]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const bg = btn.dataset.bg;
+      document.getElementById('stage').dataset.bg = bg;
+      hostChrome.classList.toggle('no-chrome', bg !== 'cloudstream');
+      updateScale();
+    });
+  });
+
+  document.querySelectorAll('[data-focus]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-focus]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      dialogHost.classList.toggle('unfocused', btn.dataset.focus === 'unfocused');
+    });
+  });
+
+  document.querySelectorAll('[data-width]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-width]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const isPhone = btn.dataset.width === 'phone';
+      dialogHost.classList.toggle('phone-width', isPhone);
+      hostChrome.classList.toggle('phone-width', isPhone);
+      updateScale();
+    });
+  });
+
+  document.querySelectorAll('[data-size]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-size]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      sizeMode = btn.dataset.size;
+      updateScale();
+    });
+  });
+
+  window.addEventListener('resize', updateScale);
+
+  // Initial render
+  applyTheme('sage');
+  render();
+})();
+</script>
+</body>
+</html>

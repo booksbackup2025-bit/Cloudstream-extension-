@@ -191,6 +191,12 @@ async function startServer() {
     }
   });
 
+  const servePreview = (_req: express.Request, res: express.Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(path.join(ROOT_DIR, 'preview', 'index.html'));
+  };
+  app.get(['/', '/preview', '/preview/index.html'], servePreview);
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.join(ROOT_DIR, 'dist');
     app.use(express.static(distDir));
