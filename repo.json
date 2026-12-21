@@ -1,0 +1,8 @@
+{
+  "name": "Addension",
+  "description": "CloudStream plugin that combines Stremio addons",
+  "manifestVersion": 1,
+  "pluginLists": [
+    "https://raw.githubusercontent.com/booksbackup2025-bit/Cloudstream-extension-/builds/plugins.json"
+  ]
+}

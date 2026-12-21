@@ -1,0 +1,27 @@
+[
+    {
+        "iconUrl": "https://raw.githubusercontent.com/Stremio/stremio-web/development/images/icon.png",
+        "fileHash": "sha256-b066fffd9704bbbbe617b446bb6c55446ca4b2bd6ecf5719cb97ddf37a1fa572",
+        "apiVersion": 1,
+        "repositoryUrl": "https://github.com/booksbackup2025-bit/Cloudstream-extension-",
+        "fileSize": 614017,
+        "status": 1,
+        "language": "en",
+        "authors": [
+            "Addension"
+        ],
+        "tvTypes": [
+            "Movie",
+            "TvSeries",
+            "Anime",
+            "Live",
+            "AudioBook",
+            "Others"
+        ],
+        "version": 69,
+        "internalName": "Addension",
+        "description": "Combine any number of Stremio addons: merged catalogs, separate search rows, metadata, subtitles and streams, with filtering, sorting and a no-code visual stream-label designer. Open the plugin settings to add addons.",
+        "url": "https://raw.githubusercontent.com/booksbackup2025-bit/Cloudstream-extension-/builds/Addension.cs3",
+        "name": "Addension"
+    }
+]
